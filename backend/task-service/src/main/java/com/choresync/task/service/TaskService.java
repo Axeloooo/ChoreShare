@@ -9,24 +9,27 @@ import com.choresync.task.model.TaskEditStatusRequest;
 import com.choresync.task.model.TaskRequest;
 import com.choresync.task.model.TaskResponse;
 
+/*
+ * callerId is the authenticated user (X-User-Id header set by the api-gateway).
+ */
 public interface TaskService {
   String extractErrorMessage(RestClientException e);
 
-  TaskResponse createTask(TaskRequest taskRequest);
+  TaskResponse createTask(String callerId, TaskRequest taskRequest);
 
-  TaskResponse getTaskById(String id);
+  TaskResponse getTaskById(String callerId, String id);
 
-  List<TaskResponse> getAllTasksByUserId(String userId);
+  List<TaskResponse> getAllTasksByUserId(String callerId, String userId);
 
-  List<TaskResponse> getAllTasksByHouseholdId(String householdId);
+  List<TaskResponse> getAllTasksByHouseholdId(String callerId, String householdId);
 
-  TaskResponse updateTask(String id, TaskEditMetadataRequest taskRequest);
+  TaskResponse updateTask(String callerId, String id, TaskEditMetadataRequest taskRequest);
 
-  TaskResponse updateTaskStatus(String id, TaskEditStatusRequest taskRequest);
+  TaskResponse updateTaskStatus(String callerId, String id, TaskEditStatusRequest taskRequest);
 
-  void deleteTask(String id);
+  void deleteTask(String callerId, String id);
 
-  TaskResponse unassignTask(String id, String userId);
+  TaskResponse unassignTask(String callerId, String id, String userId);
 
-  TaskResponse assignTask(String id, String userId);
+  TaskResponse assignTask(String callerId, String id, String userId);
 }
