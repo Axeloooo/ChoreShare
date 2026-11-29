@@ -54,4 +54,13 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
 						.build(),
 				HttpStatus.INTERNAL_SERVER_ERROR);
 	}
+
+  @ExceptionHandler(EmailForbiddenException.class)
+  public ResponseEntity<ErrorResponse> handleEmailForbiddenException(EmailForbiddenException exception) {
+    return new ResponseEntity<>(
+        ErrorResponse.builder()
+            .message(exception.getMessage())
+            .build(),
+        HttpStatus.FORBIDDEN);
+  }
 }
