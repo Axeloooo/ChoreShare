@@ -6,32 +6,32 @@ import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
-import org.springframework.web.client.RestTemplate;
 
 import com.choresync.announcement.entity.Announcement;
+import com.choresync.announcement.exception.AnnouncementForbiddenException;
 import com.choresync.announcement.exception.AnnouncementInvalidBodyException;
-import com.choresync.announcement.exception.AnnouncementInternalCommunicationException;
 import com.choresync.announcement.exception.AnnouncementInvalidParamException;
 import com.choresync.announcement.exception.AnnouncementNotFoundException;
-import com.choresync.announcement.external.exception.HouseholdNotFoundException;
-import com.choresync.announcement.external.exception.UserNotFoundException;
-import com.choresync.announcement.external.response.HouseholdResponse;
-import com.choresync.announcement.external.response.UserResponse;
 import com.choresync.announcement.model.AnnouncementRequest;
 import com.choresync.announcement.model.AnnouncementResponse;
 import com.choresync.announcement.repository.AnnouncementRepository;
+import com.choresync.announcement.security.MembershipChecker;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+/*
+ * Announcements belong to a household and are posted by one of its members.
+ * Members can read their household's announcements; only the author can edit
+ * or delete one.
+ */
 @Service
 public class AnnouncementServiceImpl implements AnnouncementService {
-
   @Autowired
   private AnnouncementRepository announcementRepository;
 
   @Autowired
-  private RestTemplate restTemplate;
+  private MembershipChecker membershipChecker;
 
   /*
    * Extracts the error message from a RestClientException
@@ -61,175 +61,118 @@ public class AnnouncementServiceImpl implements AnnouncementService {
     return rawMessage;
   }
 
-  /*
-   * Creates a new announcement
-   * 
-   * @param announcementRequest
-   * 
-   * @return AnnouncementResponse
-   * 
-   * @throws AnnouncementInvalidBodyException
-   * 
-   * @throws HouseholdNotFoundException
-   * 
-   * @throws UserNotFoundException
-   * 
-   * @throws AnnouncementInternalCommunicationException
-   */
-  @Override
-  public AnnouncementResponse createAnnouncement(AnnouncementRequest announcementRequest) {
-    if (announcementRequest.getMessage() == null || announcementRequest.getHouseholdId() == null
-        || announcementRequest.getUserId() == null) {
-      throw new AnnouncementInvalidBodyException("Invalid request body");
-    }
-
-    try {
-      HouseholdResponse householdResponse = restTemplate.getForObject(
-          "http://household-service/api/v1/household/" + announcementRequest.getHouseholdId(),
-          HouseholdResponse.class);
-
-      if (householdResponse == null) {
-        throw new HouseholdNotFoundException("Could not find a household");
-      }
-    } catch (RestClientException e) {
-      throw new AnnouncementInternalCommunicationException(extractErrorMessage(e));
-    }
-
-    try {
-      UserResponse userResponse = restTemplate.getForObject(
-          "http://user-service/api/v1/user/" + announcementRequest.getUserId(),
-          UserResponse.class);
-
-      if (userResponse == null) {
-        throw new UserNotFoundException("Could not find a user");
-      }
-    } catch (RestClientException e) {
-      throw new AnnouncementInternalCommunicationException(extractErrorMessage(e));
-    }
-
-    Announcement announcement = Announcement.builder()
-        .message(announcementRequest.getMessage())
-        .householdId(announcementRequest.getHouseholdId())
-        .userId(announcementRequest.getUserId())
-        .author(announcementRequest.getAuthor())
-        .build();
-
-    Announcement newAnnouncement = announcementRepository.save(announcement);
-
-    AnnouncementResponse announcementResponse = AnnouncementResponse.builder()
-        .id(newAnnouncement.getId())
-        .message(newAnnouncement.getMessage())
-        .householdId(newAnnouncement.getHouseholdId())
-        .userId(newAnnouncement.getUserId())
-        .author(newAnnouncement.getAuthor())
-        .createdAt(newAnnouncement.getCreatedAt())
-        .updatedAt(newAnnouncement.getUpdatedAt())
-        .build();
-
-    return announcementResponse;
-  }
-
-  /*
-   * Retrieves an announcement by its ID
-   * 
-   * @param id
-   * 
-   * @return AnnouncementResponse
-   * 
-   * @throws AnnouncementInvalidParamException
-   * 
-   * @throws AnnouncementNotFoundException
-   */
-  @Override
-  public AnnouncementResponse getAnnouncementById(String id) {
+  private Announcement findAnnouncement(String id) {
     if (id == null) {
       throw new AnnouncementInvalidParamException("Invalid request parameter");
     }
-
-    Announcement announcement = announcementRepository.findById(id)
+    return announcementRepository.findById(id)
         .orElseThrow(() -> new AnnouncementNotFoundException("Announcement not found"));
+  }
 
-    AnnouncementResponse announcementResponse = AnnouncementResponse.builder()
+  private void requireSelf(String callerId, String userId) {
+    if (callerId == null || !callerId.equals(userId)) {
+      throw new AnnouncementForbiddenException("User not allowed to perform this action");
+    }
+  }
+
+  private static AnnouncementResponse toResponse(Announcement announcement) {
+    return AnnouncementResponse.builder()
         .id(announcement.getId())
-        .message(announcement.getMessage())
         .householdId(announcement.getHouseholdId())
+        .message(announcement.getMessage())
         .userId(announcement.getUserId())
         .author(announcement.getAuthor())
         .createdAt(announcement.getCreatedAt())
         .updatedAt(announcement.getUpdatedAt())
         .build();
-
-    return announcementResponse;
   }
 
-  /*
-   * Retrieves all announcements by household ID
-   * 
-   * @param householdId
-   * 
-   * @return List<AnnouncementResponse>
-   * 
-   * @throws AnnouncementInvalidParamException
-   * 
-   * @throws HouseholdNotFoundException
-   * 
-   * @throws AnnouncementInternalCommunicationException
-   */
-  @Override
-  public List<AnnouncementResponse> getAllAnnouncementsByHouseholdId(String householdId) {
-    if (householdId == null) {
-      throw new AnnouncementInvalidParamException("Invalid request parameter");
-    }
-
-    try {
-      HouseholdResponse householdResponse = restTemplate.getForObject(
-          "http://household-service/api/v1/household/" + householdId,
-          HouseholdResponse.class);
-
-      if (householdResponse == null) {
-        throw new HouseholdNotFoundException("Could not find a household");
-      }
-    } catch (RestClientException e) {
-      throw new AnnouncementInternalCommunicationException(extractErrorMessage(e));
-    }
-
-    List<Announcement> announcements = announcementRepository.findByHouseholdId(householdId);
-
+  private static List<AnnouncementResponse> toResponses(List<Announcement> announcements) {
     List<AnnouncementResponse> announcementResponses = new ArrayList<>();
-
     for (Announcement announcement : announcements) {
-      AnnouncementResponse announcementResponse = AnnouncementResponse.builder()
-          .id(announcement.getId())
-          .message(announcement.getMessage())
-          .householdId(announcement.getHouseholdId())
-          .userId(announcement.getUserId())
-          .author(announcement.getAuthor())
-          .createdAt(announcement.getCreatedAt())
-          .updatedAt(announcement.getUpdatedAt())
-          .build();
-      announcementResponses.add(announcementResponse);
+      announcementResponses.add(toResponse(announcement));
     }
-
     return announcementResponses;
   }
 
   /*
-   * Edits an announcement by its ID
+   * Creates a new announcement as the caller, in a household the caller
+   * belongs to.
    * 
-   * @param id t
+   * @throws AnnouncementInvalidBodyException
    * 
-   * @param announcementRequest
+   * @throws AnnouncementForbiddenException
    * 
-   * @return AnnouncementResponse
+   * @throws AnnouncementInternalCommunicationException
+   */
+  @Override
+  public AnnouncementResponse createAnnouncement(String callerId, AnnouncementRequest announcementRequest) {
+    if (announcementRequest.getMessage() == null || announcementRequest.getHouseholdId() == null
+        || announcementRequest.getUserId() == null) {
+      throw new AnnouncementInvalidBodyException("Invalid request body");
+    }
+
+    requireSelf(callerId, announcementRequest.getUserId());
+    membershipChecker.requireMember(callerId, announcementRequest.getHouseholdId());
+
+    Announcement announcement = Announcement.builder()
+        .householdId(announcementRequest.getHouseholdId())
+        .message(announcementRequest.getMessage())
+        .userId(announcementRequest.getUserId())
+        .author(announcementRequest.getAuthor())
+        .build();
+
+    return toResponse(announcementRepository.save(announcement));
+  }
+
+  /*
+   * Retrieves an announcement by its ID; the caller must be a member of its
+   * household.
+   * 
+   * @throws AnnouncementInvalidParamException
+   * 
+   * @throws AnnouncementNotFoundException
+   * 
+   * @throws AnnouncementForbiddenException
+   */
+  @Override
+  public AnnouncementResponse getAnnouncementById(String callerId, String id) {
+    Announcement announcement = findAnnouncement(id);
+    membershipChecker.requireMember(callerId, announcement.getHouseholdId());
+    return toResponse(announcement);
+  }
+
+  /*
+   * Retrieves all announcements of a household the caller belongs to.
+   * 
+   * @throws AnnouncementInvalidParamException
+   * 
+   * @throws AnnouncementForbiddenException
+   */
+  @Override
+  public List<AnnouncementResponse> getAllAnnouncementsByHouseholdId(String callerId, String householdId) {
+    if (householdId == null) {
+      throw new AnnouncementInvalidParamException("Invalid request parameter");
+    }
+
+    membershipChecker.requireMember(callerId, householdId);
+
+    return toResponses(announcementRepository.findByHouseholdId(householdId));
+  }
+
+  /*
+   * Edits an announcement; only its author may do this.
    * 
    * @throws AnnouncementInvalidParamException
    * 
    * @throws AnnouncementInvalidBodyException
    * 
    * @throws AnnouncementNotFoundException
+   * 
+   * @throws AnnouncementForbiddenException
    */
   @Override
-  public AnnouncementResponse editAnnouncement(String id, AnnouncementRequest announcementRequest) {
+  public AnnouncementResponse editAnnouncement(String callerId, String id, AnnouncementRequest announcementRequest) {
     if (id == null) {
       throw new AnnouncementInvalidParamException("Invalid request parameter");
     }
@@ -238,97 +181,46 @@ public class AnnouncementServiceImpl implements AnnouncementService {
       throw new AnnouncementInvalidBodyException("Invalid request body");
     }
 
-    Announcement announcement = announcementRepository.findById(id)
-        .orElseThrow(() -> new AnnouncementNotFoundException("Announcement not found"));
+    Announcement announcement = findAnnouncement(id);
+    requireSelf(callerId, announcement.getUserId());
 
     announcement.setMessage(announcementRequest.getMessage());
     announcement.setAuthor(announcementRequest.getAuthor());
-    announcementRepository.save(announcement);
 
-    AnnouncementResponse announcementResponse = AnnouncementResponse.builder()
-        .id(announcement.getId())
-        .message(announcement.getMessage())
-        .householdId(announcement.getHouseholdId())
-        .userId(announcement.getUserId())
-        .author(announcement.getAuthor())
-        .createdAt(announcement.getCreatedAt())
-        .updatedAt(announcement.getUpdatedAt())
-        .build();
-
-    return announcementResponse;
+    return toResponse(announcementRepository.save(announcement));
   }
 
   /*
-   * Deletes an announcement by its ID
-   * 
-   * @param id
+   * Deletes an announcement; only its author may do this.
    * 
    * @throws AnnouncementInvalidParamException
    * 
    * @throws AnnouncementNotFoundException
+   * 
+   * @throws AnnouncementForbiddenException
    */
   @Override
-  public void deleteAnnouncement(String id) {
-    if (id == null) {
-      throw new AnnouncementInvalidParamException("Invalid request parameter");
-    }
-
-    if (!announcementRepository.existsById(id)) {
-      throw new AnnouncementNotFoundException("Announcement not found");
-    }
-
+  public void deleteAnnouncement(String callerId, String id) {
+    Announcement announcement = findAnnouncement(id);
+    requireSelf(callerId, announcement.getUserId());
     announcementRepository.deleteById(id);
   }
 
   /*
-   * Retrieves all announcements by user ID
-   * 
-   * @param userId
-   * 
-   * @return List<AnnouncementResponse>
+   * Retrieves the caller's own announcements.
    * 
    * @throws AnnouncementInvalidParamException
    * 
-   * @throws UserNotFoundException
-   * 
-   * @throws AnnouncementInternalCommunicationException
+   * @throws AnnouncementForbiddenException
    */
   @Override
-  public List<AnnouncementResponse> getAllAnnouncementsByUserId(String userId) {
+  public List<AnnouncementResponse> getAllAnnouncementsByUserId(String callerId, String userId) {
     if (userId == null) {
       throw new AnnouncementInvalidParamException("Invalid request parameter");
     }
 
-    try {
-      UserResponse userResponse = restTemplate.getForObject(
-          "http://user-service/api/v1/user/" + userId,
-          UserResponse.class);
+    requireSelf(callerId, userId);
 
-      if (userResponse == null) {
-        throw new UserNotFoundException("Could not find a user");
-      }
-    } catch (RestClientException e) {
-      throw new AnnouncementInternalCommunicationException(extractErrorMessage(e));
-    }
-
-    List<Announcement> announcements = announcementRepository.findByUserId(userId);
-
-    List<AnnouncementResponse> announcementResponses = new ArrayList<>();
-
-    for (Announcement announcement : announcements) {
-      AnnouncementResponse announcementResponse = AnnouncementResponse.builder()
-          .id(announcement.getId())
-          .message(announcement.getMessage())
-          .householdId(announcement.getHouseholdId())
-          .userId(announcement.getUserId())
-          .author(announcement.getAuthor())
-          .createdAt(announcement.getCreatedAt())
-          .updatedAt(announcement.getUpdatedAt())
-          .build();
-
-      announcementResponses.add(announcementResponse);
-    }
-
-    return announcementResponses;
+    return toResponses(announcementRepository.findByUserId(userId));
   }
 }

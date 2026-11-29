@@ -6,32 +6,31 @@ import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
-import org.springframework.web.client.RestTemplate;
 
 import com.choresync.event.entity.Event;
-import com.choresync.event.exception.EventInternalCommunicationException;
+import com.choresync.event.exception.EventForbiddenException;
 import com.choresync.event.exception.EventInvalidBodyException;
 import com.choresync.event.exception.EventInvalidParamException;
 import com.choresync.event.exception.EventNotFoundException;
-import com.choresync.event.external.exception.HouseholdNotFoundException;
-import com.choresync.event.external.exception.UserNotFoundException;
-import com.choresync.event.external.response.HouseholdResponse;
-import com.choresync.event.external.response.UserResponse;
 import com.choresync.event.model.EventRequest;
 import com.choresync.event.model.EventResponse;
 import com.choresync.event.repository.EventRepository;
+import com.choresync.event.security.MembershipChecker;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+/*
+ * Events belong to a household and are created by one of its members. Members
+ * can read their household's events; only the creator can delete one.
+ */
 @Service
 public class EventServiceImpl implements EventService {
-
   @Autowired
   private EventRepository eventRepository;
 
   @Autowired
-  private RestTemplate restTemplate;
+  private MembershipChecker membershipChecker;
 
   /*
    * Extracts the error message from a RestClientException
@@ -61,102 +60,21 @@ public class EventServiceImpl implements EventService {
     return rawMessage;
   }
 
-  /*
-   * Creates a new event.
-   * 
-   * @param eventRequest
-   * 
-   * @return EventResponse
-   * 
-   * @throws EventInvalidBodyException
-   * 
-   * @throws HouseholdNotFoundException
-   * 
-   * @throws UserNotFoundException
-   * 
-   * @throws EventInternalCommunicationException
-   */
-  @Override
-  public EventResponse createEvent(EventRequest eventRequest) {
-    if (eventRequest.getTitle() == null || eventRequest.getUserId() == null
-        || eventRequest.getUsername() == null
-        || eventRequest.getStartTime() == null
-        || eventRequest.getHouseholdId() == null) {
-      throw new EventInvalidBodyException("Invalid request body");
-    }
-
-    try {
-      HouseholdResponse householdResponse = restTemplate.getForObject(
-          "http://household-service/api/v1/household/" + eventRequest.getHouseholdId(),
-          HouseholdResponse.class);
-
-      if (householdResponse == null) {
-        throw new HouseholdNotFoundException("Could not find a household");
-      }
-    } catch (RestClientException e) {
-      throw new EventInternalCommunicationException(extractErrorMessage(e));
-    }
-
-    try {
-      UserResponse userResponse = restTemplate.getForObject(
-          "http://user-service/api/v1/user/" + eventRequest.getUserId(),
-          UserResponse.class);
-
-      if (userResponse == null) {
-        throw new UserNotFoundException("Could not find a user");
-      }
-    } catch (RestClientException e) {
-      throw new EventInternalCommunicationException(extractErrorMessage(e));
-    }
-
-    Event event = Event
-        .builder()
-        .householdId(eventRequest.getHouseholdId())
-        .title(eventRequest.getTitle())
-        .userId(eventRequest.getUserId())
-        .username(eventRequest.getUsername())
-        .startTime(eventRequest.getStartTime())
-        .endTime(eventRequest.getEndTime())
-        .build();
-
-    Event newEvent = eventRepository.save(event);
-
-    EventResponse eventResponse = EventResponse
-        .builder()
-        .id(newEvent.getId())
-        .householdId(newEvent.getHouseholdId())
-        .title(newEvent.getTitle())
-        .userId(newEvent.getUserId())
-        .username(newEvent.getUsername())
-        .startTime(newEvent.getStartTime())
-        .endTime(newEvent.getEndTime())
-        .createdAt(newEvent.getCreatedAt())
-        .updatedAt(newEvent.getUpdatedAt())
-        .build();
-
-    return eventResponse;
-  }
-
-  /*
-   * Retrieves an event by its ID.
-   * 
-   * @param id the event ID
-   * 
-   * @return the event response
-   * 
-   * @throws EventInvalidParamException if the event ID is invalid
-   * 
-   * @throws EventNotFoundException if the event does not exist
-   */
-  @Override
-  public EventResponse getEventById(String id) {
+  private Event findEvent(String id) {
     if (id == null) {
       throw new EventInvalidParamException("Invalid request parameter");
     }
+    return eventRepository.findById(id).orElseThrow(() -> new EventNotFoundException("Event not found"));
+  }
 
-    Event event = eventRepository.findById(id).orElseThrow(() -> new EventNotFoundException("Event not found"));
+  private void requireSelf(String callerId, String userId) {
+    if (callerId == null || !callerId.equals(userId)) {
+      throw new EventForbiddenException("User not allowed to perform this action");
+    }
+  }
 
-    EventResponse eventResponse = EventResponse
+  private static EventResponse toResponse(Event event) {
+    return EventResponse
         .builder()
         .id(event.getId())
         .householdId(event.getHouseholdId())
@@ -168,139 +86,115 @@ public class EventServiceImpl implements EventService {
         .createdAt(event.getCreatedAt())
         .updatedAt(event.getUpdatedAt())
         .build();
-
-    return eventResponse;
   }
 
-  /*
-   * Retrieves all events by household ID.
-   * 
-   * @param householdId
-   * 
-   * @return List<EventResponse>
-   * 
-   * @throws EventInvalidParamException
-   * 
-   * @throws HouseholdNotFoundException
-   * 
-   * @throws EventInternalCommunicationException
-   */
-  @Override
-  public List<EventResponse> getAllEventsByHouseholdId(String householdId) {
-    if (householdId == null) {
-      throw new EventInvalidParamException("Invalid request parameter");
-    }
-
-    try {
-      HouseholdResponse householdResponse = restTemplate.getForObject(
-          "http://household-service/api/v1/household/" + householdId,
-          HouseholdResponse.class);
-
-      if (householdResponse == null) {
-        throw new HouseholdNotFoundException("Could not find a household");
-      }
-    } catch (RestClientException e) {
-      throw new EventInternalCommunicationException(extractErrorMessage(e));
-    }
-
-    List<Event> events = eventRepository.findByHouseholdId(householdId);
-
+  private static List<EventResponse> toResponses(List<Event> events) {
     List<EventResponse> eventResponses = new ArrayList<>();
-
     for (Event event : events) {
-      EventResponse eventResponse = EventResponse
-          .builder()
-          .id(event.getId())
-          .householdId(event.getHouseholdId())
-          .title(event.getTitle())
-          .userId(event.getUserId())
-          .username(event.getUsername())
-          .startTime(event.getStartTime())
-          .endTime(event.getEndTime())
-          .createdAt(event.getCreatedAt())
-          .updatedAt(event.getUpdatedAt())
-          .build();
-      eventResponses.add(eventResponse);
+      eventResponses.add(toResponse(event));
     }
-
     return eventResponses;
   }
 
   /*
-   * Deletes an event by its ID.
+   * Creates a new event as the caller, in a household the caller belongs to.
    * 
-   * @param id
+   * @throws EventInvalidBodyException
+   * 
+   * @throws EventForbiddenException
+   * 
+   * @throws EventInternalCommunicationException
+   */
+  @Override
+  public EventResponse createEvent(String callerId, EventRequest eventRequest) {
+    if (eventRequest.getTitle() == null || eventRequest.getUserId() == null
+        || eventRequest.getUsername() == null
+        || eventRequest.getStartTime() == null
+        || eventRequest.getHouseholdId() == null) {
+      throw new EventInvalidBodyException("Invalid request body");
+    }
+
+    requireSelf(callerId, eventRequest.getUserId());
+    membershipChecker.requireMember(callerId, eventRequest.getHouseholdId());
+
+    Event event = Event
+        .builder()
+        .householdId(eventRequest.getHouseholdId())
+        .title(eventRequest.getTitle())
+        .userId(eventRequest.getUserId())
+        .username(eventRequest.getUsername())
+        .startTime(eventRequest.getStartTime())
+        .endTime(eventRequest.getEndTime())
+        .build();
+
+    return toResponse(eventRepository.save(event));
+  }
+
+  /*
+   * Retrieves an event by its ID; the caller must be a member of its household.
    * 
    * @throws EventInvalidParamException
    * 
    * @throws EventNotFoundException
    * 
-   * @throws EventInternalCommunicationException
+   * @throws EventForbiddenException
    */
   @Override
-  public void deleteEvent(String id) {
-    if (id == null) {
+  public EventResponse getEventById(String callerId, String id) {
+    Event event = findEvent(id);
+    membershipChecker.requireMember(callerId, event.getHouseholdId());
+    return toResponse(event);
+  }
+
+  /*
+   * Retrieves all events of a household the caller belongs to.
+   * 
+   * @throws EventInvalidParamException
+   * 
+   * @throws EventForbiddenException
+   */
+  @Override
+  public List<EventResponse> getAllEventsByHouseholdId(String callerId, String householdId) {
+    if (householdId == null) {
       throw new EventInvalidParamException("Invalid request parameter");
     }
 
-    if (!eventRepository.existsById(id)) {
-      throw new EventNotFoundException("Event not found");
-    }
+    membershipChecker.requireMember(callerId, householdId);
 
+    return toResponses(eventRepository.findByHouseholdId(householdId));
+  }
+
+  /*
+   * Deletes an event; only its creator may do this.
+   * 
+   * @throws EventInvalidParamException
+   * 
+   * @throws EventNotFoundException
+   * 
+   * @throws EventForbiddenException
+   */
+  @Override
+  public void deleteEvent(String callerId, String id) {
+    Event event = findEvent(id);
+    requireSelf(callerId, event.getUserId());
     eventRepository.deleteById(id);
   }
 
   /*
-   * Retrieves all events by user ID.
-   * 
-   * @param userId
-   * 
-   * @return List<EventResponse>
+   * Retrieves the caller's own events.
    * 
    * @throws EventInvalidParamException
    * 
-   * @throws UserNotFoundException
-   * 
-   * @throws EventInternalCommunicationException
+   * @throws EventForbiddenException
    */
   @Override
-  public List<EventResponse> getAllEventsByUserId(String userId) {
+  public List<EventResponse> getAllEventsByUserId(String callerId, String userId) {
     if (userId == null) {
       throw new EventInvalidParamException("Invalid request parameter");
     }
 
-    try {
-      UserResponse userResponse = restTemplate.getForObject(
-          "http://user-service/api/v1/user/" + userId,
-          UserResponse.class);
+    requireSelf(callerId, userId);
 
-      if (userResponse == null) {
-        throw new UserNotFoundException("Could not find a user");
-      }
-    } catch (RestClientException e) {
-      throw new EventInternalCommunicationException(extractErrorMessage(e));
-    }
-
-    List<Event> events = eventRepository.findByUserId(userId);
-
-    List<EventResponse> eventResponses = new ArrayList<>();
-
-    for (Event event : events) {
-      EventResponse eventResponse = EventResponse
-          .builder()
-          .id(event.getId())
-          .householdId(event.getHouseholdId())
-          .title(event.getTitle())
-          .userId(event.getUserId())
-          .username(event.getUsername())
-          .startTime(event.getStartTime())
-          .endTime(event.getEndTime())
-          .createdAt(event.getCreatedAt())
-          .updatedAt(event.getUpdatedAt())
-          .build();
-      eventResponses.add(eventResponse);
-    }
-
-    return eventResponses;
+    return toResponses(eventRepository.findByUserId(userId));
   }
 }
