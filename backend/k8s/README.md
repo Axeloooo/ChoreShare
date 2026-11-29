@@ -9,6 +9,7 @@ The deployments read credentials from a Secret named `choreshare-secrets`, which
 ```bash
 kubectl create secret generic choreshare-secrets \
   --from-literal=JWT_SECRET="$(openssl rand -base64 48)" \
+  --from-literal=INTERNAL_API_TOKEN="$(openssl rand -hex 32)" \
   --from-literal=EUREKA_USERNAME=eureka \
   --from-literal=EUREKA_PASSWORD="$(openssl rand -hex 24)" \
   --from-literal=MAIL_USERNAME=choresync@gmail.com \
@@ -19,6 +20,7 @@ kubectl create secret generic choreshare-secrets \
 | Key | Used by |
 | --- | --- |
 | `JWT_SECRET` | api-gateway, auth-service (must be the same value; base64, >= 256 bits) |
+| `INTERNAL_API_TOKEN` | every backend service except api-gateway, config-service and registry-service (guards `/internal/**` service-to-service endpoints) |
 | `EUREKA_USERNAME`, `EUREKA_PASSWORD` | registry-service (basic auth) and every Eureka client's `defaultZone`. Keep the password URL-safe (hex). |
 | `MAIL_USERNAME`, `MAIL_PASSWORD` | email-service |
 | `PGADMIN_DEFAULT_PASSWORD` | pgadmin |

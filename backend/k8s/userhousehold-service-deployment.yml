@@ -46,6 +46,11 @@ spec:
                   key: EUREKA_PASSWORD
             - name: REGISTRY_SERVICE_URI
               value: http://$(EUREKA_USERNAME):$(EUREKA_PASSWORD)@eureka-svc:8761/eureka
+            - name: INTERNAL_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: choreshare-secrets
+                  key: INTERNAL_API_TOKEN
             - name: CONFIG_SERVICE_URI
               valueFrom:
                 configMapKeyRef:
