@@ -1,7 +1,26 @@
 package com.choresync.userhousehold.service;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.net.URI;
+import java.util.Date;
+import java.util.List;
+import java.util.Optional;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
@@ -10,6 +29,7 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
 import com.choresync.userhousehold.entity.Userhousehold;
+import com.choresync.userhousehold.exception.UserhouseholdForbiddenException;
 import com.choresync.userhousehold.exception.UserhouseholdInternalCommunicationException;
 import com.choresync.userhousehold.exception.UserhouseholdInvalidBodyException;
 import com.choresync.userhousehold.exception.UserhouseholdInvalidParamException;
@@ -27,479 +47,402 @@ import com.choresync.userhousehold.model.UserhouseholdResponse;
 import com.choresync.userhousehold.model.UserhouseholdResponse.Household;
 import com.choresync.userhousehold.repository.UserhouseholdRepository;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.*;
-
-import java.util.Collections;
-import java.util.Date;
-import java.util.List;
-import java.util.Optional;
-
 class UserhouseholdServiceImplTest {
 
-	@Mock
-	private UserhouseholdRepository userhouseholdRepository;
-
-	@Mock
-	private RestTemplate restTemplate;
-
-	@InjectMocks
-	private UserhouseholdServiceImpl userhouseholdService;
-
-	private UserhouseholdRequest userhouseholdRequest;
-	private HouseholdResponse fetchedHousehold;
-	private Userhousehold userhousehold;
-	private HouseholdRequest householdRequest;
-	private HouseholdResponse householdResponse;
-	private UserResponse userResponse;
-
-	@BeforeEach
-	void setUp() {
-		MockitoAnnotations.openMocks(this);
-
-		userhouseholdRequest = UserhouseholdRequest
-				.builder()
-				.name("Test Household")
-				.userId("1")
-				.build();
-
-		fetchedHousehold = HouseholdResponse
-				.builder()
-				.id("1")
-				.name("Test Household")
-				.createdAt(new Date())
-				.updatedAt(new Date())
-				.build();
-
-		userhousehold = Userhousehold
-				.builder()
-				.id("1")
-				.userId("1")
-				.householdId("1")
-				.createdAt(new Date())
-				.updatedAt(new Date())
-				.build();
-
-		householdRequest = HouseholdRequest
-				.builder()
-				.name("Test Household")
-				.build();
-
-		householdResponse = HouseholdResponse
-				.builder()
-				.id("1")
-				.name("Test Household")
-				.createdAt(new Date())
-				.updatedAt(new Date())
-				.build();
-
-		userResponse = UserResponse
-				.builder()
-				.id("user1")
-				.firstName("John")
-				.lastName("Doe")
-				.username("johndoe")
-				.email("axel@gmail.com")
-				.phone("1234567890")
-				.missedChores(0)
-				.streak(0)
-				.createdAt(new Date())
-				.updatedAt(new Date())
-				.build();
-	}
-
-	@Description("POST /api/v1/userhousehold - Test create userhousehold with invalid body")
-	@Test
-	public void testCreateUserhouseholdWithInvalidBody() {
-		UserhouseholdRequest invalidRequest = new UserhouseholdRequest();
-		assertThrows(UserhouseholdInvalidBodyException.class,
-				() -> userhouseholdService.createUserhousehold(invalidRequest));
-	}
-
-	@Description("POST /api/v1/userhousehold - Test create userhousehold with user not found")
-	@Test
-	public void testCreateUserhouseholdWithUserNotFound() {
-		when(restTemplate
-				.getForObject(
-						"http://user-service/api/v1/user/" + userhouseholdRequest.getUserId(),
-						UserResponse.class))
-				.thenReturn(null);
-
-		assertThrows(UserNotFoundException.class, () -> userhouseholdService.createUserhousehold(userhouseholdRequest));
-	}
-
-	@Description("POST /api/v1/userhousehold - Test create userhousehold with internal communication exception for user")
-	@Test
-	public void testCreateUserhouseholdWithInternalCommunicationExceptionForUser() {
-		when(restTemplate
-				.getForObject(
-						"http://user-service/api/v1/user/" + userhouseholdRequest.getUserId(),
-						UserResponse.class))
-				.thenThrow(new RestClientException("Internal error"));
-
-		assertThrows(UserhouseholdInternalCommunicationException.class,
-				() -> userhouseholdService.createUserhousehold(userhouseholdRequest));
-	}
-
-	@Description("POST /api/v1/userhousehold - Test create userhousehold with household creation exception")
-	@Test
-	public void testCreateUserhouseholdWithHouseholdCreationException() {
-		when(restTemplate
-				.getForObject(
-						"http://user-service/api/v1/user/" + userhouseholdRequest.getUserId(),
-						UserResponse.class))
-				.thenReturn(userResponse);
-		when(restTemplate
-				.postForObject(
-						"http://household-service/api/v1/household", householdRequest,
-						HouseholdResponse.class))
-				.thenReturn(null);
-
-		assertThrows(HouseholdCreationException.class,
-				() -> userhouseholdService.createUserhousehold(userhouseholdRequest));
-	}
-
-	@Description("POST /api/v1/userhousehold - Test create userhousehold with internal communication exception for household")
-	@Test
-	public void testCreateUserhouseholdWithInternalCommunicationExceptionForHousehold() {
-		when(restTemplate
-				.getForObject(
-						"http://user-service/api/v1/user/" + userhouseholdRequest.getUserId(),
-						UserResponse.class))
-				.thenReturn(userResponse);
-		when(restTemplate
-				.postForObject(
-						"http://household-service/api/v1/household", householdRequest,
-						HouseholdResponse.class))
-				.thenThrow(new RestClientException("Internal error"));
-
-		assertThrows(UserhouseholdInternalCommunicationException.class,
-				() -> userhouseholdService.createUserhousehold(userhouseholdRequest));
-	}
-
-	@Description("POST /api/v1/userhousehold - Test create userhousehold success")
-	@Test
-	public void testCreateUserhouseholdSuccess() {
-		when(restTemplate
-				.getForObject(
-						"http://user-service/api/v1/user/" + userhouseholdRequest.getUserId(),
-						UserResponse.class))
-				.thenReturn(userResponse);
-		when(restTemplate
-				.postForObject(
-						"http://household-service/api/v1/household", householdRequest,
-						HouseholdResponse.class))
-				.thenReturn(fetchedHousehold);
-		when(userhouseholdRepository.save(any(Userhousehold.class))).thenReturn(userhousehold);
-
-		UserhouseholdResponse response = userhouseholdService.createUserhousehold(userhouseholdRequest);
-
-		assertNotNull(response);
-		assertEquals(userhousehold.getId(), response.getId());
-		assertEquals(userhousehold.getUserId(), response.getUserId());
-		assertEquals(fetchedHousehold.getId(), response.getHousehold().getId());
-		assertEquals(fetchedHousehold.getName(), response.getHousehold().getName());
-		assertEquals(fetchedHousehold.getCreatedAt(), response.getHousehold().getCreatedAt());
-		assertEquals(fetchedHousehold.getUpdatedAt(), response.getHousehold().getUpdatedAt());
-
-		verify(userhouseholdRepository, times(1)).save(any(Userhousehold.class));
-		verify(restTemplate, times(1)).getForObject(
-				"http://user-service/api/v1/user/" + userhouseholdRequest.getUserId(),
-				UserResponse.class);
-		verify(restTemplate, times(1)).postForObject("http://household-service/api/v1/household", householdRequest,
-				HouseholdResponse.class);
-	}
-
-	@Description("GET /api/v1/userhousehold/{id} - Test get userhousehold by id with invalid param")
-	@Test
-	public void testGetUserhouseholdByIdWithInvalidParam() {
-		assertThrows(UserhouseholdInvalidParamException.class, () -> userhouseholdService.getUserhouseholdById(null));
-	}
-
-	@Description("GET /api/v1/userhousehold/{id} - Test get userhousehold by id with userhousehold not found")
-	@Test
-	public void testGetUserhouseholdByIdWithUserhouseholdNotFound() {
-		when(userhouseholdRepository.findById(anyString())).thenReturn(Optional.empty());
-
-		assertThrows(UserhouseholdNotFoundException.class, () -> userhouseholdService.getUserhouseholdById("1"));
-	}
-
-	@Description("GET /api/v1/userhousehold/{id} - Test get userhousehold by id with household not found")
-	@Test
-	public void testGetUserhouseholdByIdWithHouseholdNotFound() {
-		when(userhouseholdRepository.findById(anyString())).thenReturn(Optional.of(userhousehold));
-		when(restTemplate
-				.getForObject(
-						"http://household-service/api/v1/household/" + userhousehold.getHouseholdId(),
-						HouseholdResponse.class))
-				.thenReturn(null);
-
-		assertThrows(HouseholdNotFoundException.class, () -> userhouseholdService.getUserhouseholdById("1"));
-	}
-
-	@Description("GET /api/v1/userhousehold/{id} - Test get userhousehold by id with internal communication exception")
-	@Test
-	public void testGetUserhouseholdByIdWithInternalCommunicationException() {
-		when(userhouseholdRepository.findById(anyString())).thenReturn(Optional.of(userhousehold));
-		when(restTemplate
-				.getForObject(
-						"http://household-service/api/v1/household/" + userhousehold.getHouseholdId(),
-						HouseholdResponse.class))
-				.thenThrow(new RestClientException("Internal error"));
-
-		assertThrows(UserhouseholdInternalCommunicationException.class,
-				() -> userhouseholdService.getUserhouseholdById("1"));
-	}
-
-	@Description("GET /api/v1/userhousehold/{id} - Test get userhousehold by id success")
-	@Test
-	public void testGetUserhouseholdByIdSuccess() {
-		when(userhouseholdRepository.findById(anyString())).thenReturn(Optional.of(userhousehold));
-		when(restTemplate.getForObject("http://household-service/api/v1/household/" + userhousehold.getHouseholdId(),
-				HouseholdResponse.class)).thenReturn(fetchedHousehold);
-
-		UserhouseholdResponse response = userhouseholdService.getUserhouseholdById("1");
-
-		assertNotNull(response);
-		assertEquals(userhousehold.getId(), response.getId());
-		assertEquals(userhousehold.getUserId(), response.getUserId());
-		assertEquals(fetchedHousehold.getId(), response.getHousehold().getId());
-		assertEquals(fetchedHousehold.getName(), response.getHousehold().getName());
-		assertEquals(fetchedHousehold.getCreatedAt(), response.getHousehold().getCreatedAt());
-		assertEquals(fetchedHousehold.getUpdatedAt(), response.getHousehold().getUpdatedAt());
-
-		verify(userhouseholdRepository, times(1)).findById(anyString());
-		verify(restTemplate, times(1)).getForObject(
-				"http://household-service/api/v1/household/" + userhousehold.getHouseholdId(),
-				HouseholdResponse.class);
-	}
-
-	@Description("GET /api/v1/userhousehold/user/{userId} - Test get userhouseholds by user id with invalid param")
-	@Test
-	public void testGetUserhouseholdsByUserIdWithInvalidParam() {
-		assertThrows(UserhouseholdInvalidParamException.class, () -> userhouseholdService.getUserhouseholdsByUserId(null));
-	}
-
-	@Description("GET /api/v1/userhousehold/user/{userId} - Test get userhouseholds by user id with user not found")
-	@Test
-	public void testGetUserhouseholdsByUserIdWithUserNotFound() {
-		when(restTemplate
-				.getForObject(
-						"http://user-service/api/v1/user/" + userResponse.getId(), UserResponse.class))
-				.thenReturn(null);
-
-		assertThrows(UserNotFoundException.class,
-				() -> userhouseholdService.getUserhouseholdsByUserId(userResponse.getId()));
-	}
-
-	@Description("GET /api/v1/userhousehold/user/{userId} - Test get userhouseholds by user id with internal communication exception")
-	@Test
-	public void testGetUserhouseholdsByUserIdWithInternalCommunicationException() {
-		when(restTemplate
-				.getForObject(
-						"http://user-service/api/v1/user/" + userResponse.getId(), UserResponse.class))
-				.thenThrow(new RestClientException("Internal error"));
-
-		assertThrows(UserhouseholdInternalCommunicationException.class,
-				() -> userhouseholdService.getUserhouseholdsByUserId(userResponse.getId()));
-	}
-
-	@Description("GET /api/v1/userhousehold/user/{userId} - Test get userhouseholds by user id success")
-	@Test
-	public void testGetUserhouseholdsByUserIdSuccess() {
-		when(restTemplate
-				.getForObject(
-						"http://user-service/api/v1/user/" + userResponse.getId(), UserResponse.class))
-				.thenReturn(userResponse);
-		when(userhouseholdRepository.findAllByUserId(userResponse.getId()))
-				.thenReturn(Collections.singletonList(userhousehold));
-		when(restTemplate
-				.getForObject(
-						"http://household-service/api/v1/household/" + userhousehold.getHouseholdId(),
-						HouseholdResponse.class))
-				.thenReturn(fetchedHousehold);
-
-		List<UserhouseholdResponse> response = userhouseholdService.getUserhouseholdsByUserId(userResponse.getId());
-
-		assertNotNull(response);
-		assertFalse(response.isEmpty());
-		assertEquals(1, response.size());
-		assertEquals(userhousehold.getId(), response.get(0).getId());
-		assertEquals(userhousehold.getUserId(), response.get(0).getUserId());
-		assertEquals(fetchedHousehold.getId(), response.get(0).getHousehold().getId());
-		assertEquals(fetchedHousehold.getName(), response.get(0).getHousehold().getName());
-		assertEquals(fetchedHousehold.getCreatedAt(), response.get(0).getHousehold().getCreatedAt());
-		assertEquals(fetchedHousehold.getUpdatedAt(), response.get(0).getHousehold().getUpdatedAt());
-
-		verify(restTemplate, times(1)).getForObject("http://user-service/api/v1/user/" + userResponse.getId(),
-				UserResponse.class);
-		verify(userhouseholdRepository, times(1)).findAllByUserId(userResponse.getId());
-		verify(restTemplate, times(1)).getForObject(
-				"http://household-service/api/v1/household/" + userhousehold.getHouseholdId(),
-				HouseholdResponse.class);
-	}
-
-	@Description("GET /api/v1/userhousehold/household/{householdId} - Test get userhouseholds by household id with invalid param")
-	@Test
-	public void testGetUserhouseholdsByHouseholdIdWithInvalidParam() {
-		assertThrows(UserhouseholdInvalidParamException.class,
-				() -> userhouseholdService.getUserhouseholdsByHouseholdId(null));
-	}
-
-	@Description("GET /api/v1/userhousehold/household/{householdId} - Test get userhouseholds by household id with household not found")
-	@Test
-	public void testGetUserhouseholdsByHouseholdIdWithHouseholdNotFound() {
-		when(restTemplate
-				.getForObject(
-						"http://household-service/api/v1/household/" + householdResponse.getId(),
-						HouseholdResponse.class))
-				.thenReturn(null);
-
-		assertThrows(HouseholdNotFoundException.class,
-				() -> userhouseholdService.getUserhouseholdsByHouseholdId(householdResponse.getId()));
-	}
-
-	@Description("GET /api/v1/userhousehold/household/{householdId} - Test get userhouseholds by household id with internal communication exception")
-	@Test
-	public void testGetUserhouseholdsByHouseholdIdWithInternalCommunicationException() {
-		when(restTemplate
-				.getForObject(
-						"http://household-service/api/v1/household/" + householdResponse.getId(), HouseholdResponse.class))
-				.thenThrow(new RestClientException("Internal error"));
-
-		assertThrows(UserhouseholdInternalCommunicationException.class,
-				() -> userhouseholdService.getUserhouseholdsByHouseholdId(householdResponse.getId()));
-	}
-
-	@Description("GET /api/v1/userhousehold/household/{householdId} - Test get userhouseholds by household id success")
-	@Test
-	public void testGetUserhouseholdsByHouseholdIdSuccess() {
-		when(restTemplate
-				.getForObject(
-						"http://household-service/api/v1/household/" + householdResponse.getId(), HouseholdResponse.class))
-				.thenReturn(fetchedHousehold);
-		when(userhouseholdRepository.findAllByHouseholdId(householdResponse.getId()))
-				.thenReturn(Collections.singletonList(userhousehold));
-		when(restTemplate
-				.getForObject(
-						"http://user-service/api/v1/user/" + userhousehold.getUserId(), UserResponse.class))
-				.thenReturn(userResponse);
-
-		List<GetMembersResponse> response = userhouseholdService.getUserhouseholdsByHouseholdId(householdResponse.getId());
-
-		assertNotNull(response);
-		assertFalse(response.isEmpty());
-		assertEquals(1, response.size());
-		assertEquals(userResponse.getFirstName(), response.get(0).getUser().getFirstName());
-		assertEquals(userResponse.getLastName(), response.get(0).getUser().getLastName());
-		assertEquals(userResponse.getUsername(), response.get(0).getUser().getUsername());
-		assertEquals(fetchedHousehold.getId(), response.get(0).getHousehold().getId());
-		assertEquals(fetchedHousehold.getName(), response.get(0).getHousehold().getName());
-		assertEquals(fetchedHousehold.getCreatedAt(), response.get(0).getHousehold().getCreatedAt());
-		assertEquals(fetchedHousehold.getUpdatedAt(), response.get(0).getHousehold().getUpdatedAt());
-
-		verify(userhouseholdRepository, times(1)).findAllByHouseholdId(householdResponse.getId());
-	}
-
-	@Description("DELETE /api/v1/userhousehold/{id} - Test delete userhousehold by id with invalid param")
-	@Test
-	public void testDeleteUserhouseholdByIdWithInvalidParam() {
-		assertThrows(UserhouseholdInvalidParamException.class, () -> userhouseholdService.deleteUserhouseholdById(null));
-	}
-
-	@Description("DELETE /api/v1/userhousehold/{id} - Test delete userhousehold by id with userhousehold not found")
-	@Test
-	public void testDeleteUserhouseholdByIdWithUserhouseholdNotFound() {
-		when(userhouseholdRepository.existsById(anyString())).thenReturn(false);
-
-		assertThrows(UserhouseholdNotFoundException.class, () -> userhouseholdService.deleteUserhouseholdById("1"));
-	}
-
-	@Description("DELETE /api/v1/userhousehold/{id} - Test delete userhousehold by id success")
-	@Test
-	public void testDeleteUserhouseholdByIdSuccess() {
-		when(userhouseholdRepository.existsById(anyString())).thenReturn(true);
-		doNothing().when(userhouseholdRepository).deleteById(anyString());
-		userhouseholdService.deleteUserhouseholdById("1");
-
-		verify(userhouseholdRepository, times(1)).deleteById("1");
-	}
-
-	@Description("POST /api/v1/userhousehold/join - Test join household with invalid param")
-	@Test
-	public void testJoinHouseHoldWithInvalidParam() {
-		assertThrows(UserhouseholdInvalidParamException.class, () -> userhouseholdService.joinHouseHold(null, null));
-	}
-
-	@Description("POST /api/v1/userhousehold/join - Test join household with user not found")
-	@Test
-	public void testJoinHouseHoldWithUserNotFound() {
-		when(restTemplate
-				.getForObject(
-						"http://user-service/api/v1/user/" + userResponse.getId(), UserResponse.class))
-				.thenReturn(null);
-
-		assertThrows(UserNotFoundException.class,
-				() -> userhouseholdService.joinHouseHold(userResponse.getId(), householdResponse.getId()));
-	}
-
-	@Description("POST /api/v1/userhousehold/join - Test join household with household not found")
-	@Test
-	public void testJoinHouseHoldWithHouseholdNotFound() {
-		when(restTemplate
-				.getForObject(
-						"http://user-service/api/v1/user/" + userResponse.getId(), UserResponse.class))
-				.thenReturn(userResponse);
-		when(restTemplate
-				.getForObject(
-						"http://household-service/api/v1/household/" + householdResponse.getId(),
-						HouseholdResponse.class))
-				.thenReturn(null);
-
-		assertThrows(HouseholdNotFoundException.class,
-				() -> userhouseholdService.joinHouseHold(userResponse.getId(), householdResponse.getId()));
-	}
-
-	@Description("POST /api/v1/userhousehold/join - Test join household with user already in household")
-	@Test
-	public void testJoinHouseHoldWithUserAlreadyInHousehold() {
-		when(restTemplate
-				.getForObject(
-						"http://user-service/api/v1/user/" + userResponse.getId(), UserResponse.class))
-				.thenReturn(userResponse);
-		when(restTemplate
-				.getForObject(
-						"http://household-service/api/v1/household/" + householdResponse.getId(),
-						HouseholdResponse.class))
-				.thenReturn(fetchedHousehold);
-		when(userhouseholdRepository.findAllByUserId(userResponse.getId()))
-				.thenReturn(Collections.singletonList(userhousehold));
-
-		assertThrows(UserhouseholdUserInHouseholdException.class,
-				() -> userhouseholdService.joinHouseHold(userResponse.getId(), householdResponse.getId()));
-	}
-
-	@Description("POST /api/v1/userhousehold/join - Test join household success")
-	@Test
-	public void testJoinHouseHoldSuccess() {
-		when(restTemplate
-				.getForObject(
-						"http://user-service/api/v1/user/" + userResponse.getId(), UserResponse.class))
-				.thenReturn(userResponse);
-		when(restTemplate.getForObject("http://household-service/api/v1/household/" + householdResponse.getId(),
-				HouseholdResponse.class))
-				.thenReturn(fetchedHousehold);
-		when(userhouseholdRepository.findAllByUserId(userResponse.getId())).thenReturn(Collections.emptyList());
-		when(userhouseholdRepository.save(any(Userhousehold.class))).thenReturn(userhousehold);
-
-		Household response = userhouseholdService.joinHouseHold(userResponse.getId(), householdResponse.getId());
-
-		assertNotNull(response);
-		assertEquals(fetchedHousehold.getId(), response.getId());
-		assertEquals(fetchedHousehold.getName(), response.getName());
-		assertEquals(fetchedHousehold.getCreatedAt(), response.getCreatedAt());
-		assertEquals(fetchedHousehold.getUpdatedAt(), response.getUpdatedAt());
-	}
+  private static final String ME = "user1";
+  private static final String OTHER = "user2";
+  private static final String HOUSEHOLD = "household1";
+  private static final String INVITE_CODE = "ABCDEFGHJKLM";
+
+  private static final URI MY_USER_URI = UserhouseholdServiceImpl.internalUri(UserhouseholdServiceImpl.USER_SERVICE, ME);
+  private static final URI HOUSEHOLD_URI = UserhouseholdServiceImpl
+      .internalUri(UserhouseholdServiceImpl.HOUSEHOLD_SERVICE, HOUSEHOLD);
+  private static final URI CREATE_HOUSEHOLD_URI = UserhouseholdServiceImpl
+      .internalUri(UserhouseholdServiceImpl.HOUSEHOLD_SERVICE);
+  private static final URI INVITE_URI = UserhouseholdServiceImpl
+      .internalUri(UserhouseholdServiceImpl.HOUSEHOLD_SERVICE, "invite", INVITE_CODE);
+
+  @Mock
+  private UserhouseholdRepository userhouseholdRepository;
+
+  @Mock
+  private RestTemplate restTemplate;
+
+  @InjectMocks
+  private UserhouseholdServiceImpl userhouseholdService;
+
+  private UserhouseholdRequest userhouseholdRequest;
+  private Userhousehold userhousehold;
+  private HouseholdResponse householdResponse;
+  private UserResponse userResponse;
+
+  @BeforeEach
+  void setUp() {
+    MockitoAnnotations.openMocks(this);
+
+    userhouseholdRequest = UserhouseholdRequest.builder().name("Test Household").userId(ME).build();
+
+    userhousehold = Userhousehold.builder()
+        .id("uh1")
+        .userId(ME)
+        .householdId(HOUSEHOLD)
+        .createdAt(new Date())
+        .updatedAt(new Date())
+        .build();
+
+    householdResponse = HouseholdResponse.builder()
+        .id(HOUSEHOLD)
+        .name("Test Household")
+        .createdAt(new Date())
+        .updatedAt(new Date())
+        .build();
+
+    userResponse = UserResponse.builder()
+        .id(ME)
+        .firstName("John")
+        .lastName("Doe")
+        .username("johndoe")
+        .createdAt(new Date())
+        .updatedAt(new Date())
+        .build();
+  }
+
+  // --- create ---
+
+  @Description("Create household with invalid body")
+  @Test
+  public void testCreateUserhouseholdWithInvalidBody() {
+    assertThrows(UserhouseholdInvalidBodyException.class,
+        () -> userhouseholdService.createUserhousehold(ME, new UserhouseholdRequest()));
+  }
+
+  @Description("Cannot create a household on behalf of someone else")
+  @Test
+  public void testCreateUserhouseholdForAnotherUser() {
+    userhouseholdRequest.setUserId(OTHER);
+
+    assertThrows(UserhouseholdForbiddenException.class,
+        () -> userhouseholdService.createUserhousehold(ME, userhouseholdRequest));
+    verify(userhouseholdRepository, never()).save(any());
+  }
+
+  @Description("Create household with user not found")
+  @Test
+  public void testCreateUserhouseholdWithUserNotFound() {
+    when(restTemplate.getForObject(MY_USER_URI, UserResponse.class)).thenReturn(null);
+
+    assertThrows(UserNotFoundException.class, () -> userhouseholdService.createUserhousehold(ME, userhouseholdRequest));
+  }
+
+  @Description("Create household with internal communication exception for user")
+  @Test
+  public void testCreateUserhouseholdWithInternalCommunicationExceptionForUser() {
+    when(restTemplate.getForObject(MY_USER_URI, UserResponse.class)).thenThrow(new RestClientException("Internal error"));
+
+    assertThrows(UserhouseholdInternalCommunicationException.class,
+        () -> userhouseholdService.createUserhousehold(ME, userhouseholdRequest));
+  }
+
+  @Description("Create household when household-service returns nothing")
+  @Test
+  public void testCreateUserhouseholdWithHouseholdCreationException() {
+    when(restTemplate.getForObject(MY_USER_URI, UserResponse.class)).thenReturn(userResponse);
+    when(restTemplate.postForObject(eq(CREATE_HOUSEHOLD_URI), any(HouseholdRequest.class), eq(HouseholdResponse.class)))
+        .thenReturn(null);
+
+    assertThrows(HouseholdCreationException.class,
+        () -> userhouseholdService.createUserhousehold(ME, userhouseholdRequest));
+  }
+
+  @Description("Create household with internal communication exception for household")
+  @Test
+  public void testCreateUserhouseholdWithInternalCommunicationExceptionForHousehold() {
+    when(restTemplate.getForObject(MY_USER_URI, UserResponse.class)).thenReturn(userResponse);
+    when(restTemplate.postForObject(eq(CREATE_HOUSEHOLD_URI), any(HouseholdRequest.class), eq(HouseholdResponse.class)))
+        .thenThrow(new RestClientException("Internal error"));
+
+    assertThrows(UserhouseholdInternalCommunicationException.class,
+        () -> userhouseholdService.createUserhousehold(ME, userhouseholdRequest));
+  }
+
+  @Description("Create household success: the caller becomes its member")
+  @Test
+  public void testCreateUserhouseholdSuccess() {
+    when(restTemplate.getForObject(MY_USER_URI, UserResponse.class)).thenReturn(userResponse);
+    when(restTemplate.postForObject(eq(CREATE_HOUSEHOLD_URI), any(HouseholdRequest.class), eq(HouseholdResponse.class)))
+        .thenReturn(householdResponse);
+    when(userhouseholdRepository.save(any(Userhousehold.class))).thenReturn(userhousehold);
+
+    UserhouseholdResponse response = userhouseholdService.createUserhousehold(ME, userhouseholdRequest);
+
+    assertNotNull(response);
+    assertEquals(ME, response.getUserId());
+    assertEquals(HOUSEHOLD, response.getHousehold().getId());
+    ArgumentCaptor<Userhousehold> saved = ArgumentCaptor.forClass(Userhousehold.class);
+    verify(userhouseholdRepository).save(saved.capture());
+    assertEquals(ME, saved.getValue().getUserId());
+  }
+
+  // --- get by id ---
+
+  @Description("Get userhousehold by id with invalid param")
+  @Test
+  public void testGetUserhouseholdByIdWithInvalidParam() {
+    assertThrows(UserhouseholdInvalidParamException.class, () -> userhouseholdService.getUserhouseholdById(ME, null));
+  }
+
+  @Description("Get userhousehold by id with userhousehold not found")
+  @Test
+  public void testGetUserhouseholdByIdWithUserhouseholdNotFound() {
+    when(userhouseholdRepository.findById(anyString())).thenReturn(Optional.empty());
+
+    assertThrows(UserhouseholdNotFoundException.class, () -> userhouseholdService.getUserhouseholdById(ME, "uh1"));
+  }
+
+  @Description("A non-member cannot read a membership record")
+  @Test
+  public void testGetUserhouseholdByIdAsNonMember() {
+    when(userhouseholdRepository.findById("uh1")).thenReturn(Optional.of(userhousehold));
+    when(userhouseholdRepository.existsByUserIdAndHouseholdId(OTHER, HOUSEHOLD)).thenReturn(false);
+
+    assertThrows(UserhouseholdForbiddenException.class, () -> userhouseholdService.getUserhouseholdById(OTHER, "uh1"));
+  }
+
+  @Description("Get userhousehold by id with household not found")
+  @Test
+  public void testGetUserhouseholdByIdWithHouseholdNotFound() {
+    when(userhouseholdRepository.findById("uh1")).thenReturn(Optional.of(userhousehold));
+    when(userhouseholdRepository.existsByUserIdAndHouseholdId(ME, HOUSEHOLD)).thenReturn(true);
+    when(restTemplate.getForObject(HOUSEHOLD_URI, HouseholdResponse.class)).thenReturn(null);
+
+    assertThrows(HouseholdNotFoundException.class, () -> userhouseholdService.getUserhouseholdById(ME, "uh1"));
+  }
+
+  @Description("Get userhousehold by id success")
+  @Test
+  public void testGetUserhouseholdByIdSuccess() {
+    when(userhouseholdRepository.findById("uh1")).thenReturn(Optional.of(userhousehold));
+    when(userhouseholdRepository.existsByUserIdAndHouseholdId(ME, HOUSEHOLD)).thenReturn(true);
+    when(restTemplate.getForObject(HOUSEHOLD_URI, HouseholdResponse.class)).thenReturn(householdResponse);
+
+    UserhouseholdResponse response = userhouseholdService.getUserhouseholdById(ME, "uh1");
+
+    assertEquals("uh1", response.getId());
+    assertEquals(HOUSEHOLD, response.getHousehold().getId());
+  }
+
+  // --- by user ---
+
+  @Description("Get userhouseholds by user id with invalid param")
+  @Test
+  public void testGetUserhouseholdsByUserIdWithInvalidParam() {
+    assertThrows(UserhouseholdInvalidParamException.class,
+        () -> userhouseholdService.getUserhouseholdsByUserId(ME, null));
+  }
+
+  @Description("Cannot list another user's households")
+  @Test
+  public void testGetUserhouseholdsByUserIdForAnotherUser() {
+    assertThrows(UserhouseholdForbiddenException.class,
+        () -> userhouseholdService.getUserhouseholdsByUserId(ME, OTHER));
+    verify(userhouseholdRepository, never()).findAllByUserId(anyString());
+  }
+
+  @Description("Get userhouseholds by user id with user not found")
+  @Test
+  public void testGetUserhouseholdsByUserIdWithUserNotFound() {
+    when(restTemplate.getForObject(MY_USER_URI, UserResponse.class)).thenReturn(null);
+
+    assertThrows(UserNotFoundException.class, () -> userhouseholdService.getUserhouseholdsByUserId(ME, ME));
+  }
+
+  @Description("Get userhouseholds by user id success")
+  @Test
+  public void testGetUserhouseholdsByUserIdSuccess() {
+    when(restTemplate.getForObject(MY_USER_URI, UserResponse.class)).thenReturn(userResponse);
+    when(userhouseholdRepository.findAllByUserId(ME)).thenReturn(List.of(userhousehold));
+    when(restTemplate.getForObject(HOUSEHOLD_URI, HouseholdResponse.class)).thenReturn(householdResponse);
+
+    List<UserhouseholdResponse> response = userhouseholdService.getUserhouseholdsByUserId(ME, ME);
+
+    assertEquals(1, response.size());
+    assertEquals(HOUSEHOLD, response.get(0).getHousehold().getId());
+  }
+
+  // --- by household ---
+
+  @Description("Get members with invalid param")
+  @Test
+  public void testGetUserhouseholdsByHouseholdIdWithInvalidParam() {
+    assertThrows(UserhouseholdInvalidParamException.class,
+        () -> userhouseholdService.getUserhouseholdsByHouseholdId(ME, null));
+  }
+
+  @Description("A non-member cannot list a household's members")
+  @Test
+  public void testGetUserhouseholdsByHouseholdIdAsNonMember() {
+    when(userhouseholdRepository.existsByUserIdAndHouseholdId(OTHER, HOUSEHOLD)).thenReturn(false);
+
+    assertThrows(UserhouseholdForbiddenException.class,
+        () -> userhouseholdService.getUserhouseholdsByHouseholdId(OTHER, HOUSEHOLD));
+    verify(userhouseholdRepository, never()).findAllByHouseholdId(anyString());
+  }
+
+  @Description("Get members with internal communication exception")
+  @Test
+  public void testGetUserhouseholdsByHouseholdIdWithInternalCommunicationException() {
+    when(userhouseholdRepository.existsByUserIdAndHouseholdId(ME, HOUSEHOLD)).thenReturn(true);
+    when(restTemplate.getForObject(HOUSEHOLD_URI, HouseholdResponse.class))
+        .thenThrow(new RestClientException("Internal error"));
+
+    assertThrows(UserhouseholdInternalCommunicationException.class,
+        () -> userhouseholdService.getUserhouseholdsByHouseholdId(ME, HOUSEHOLD));
+  }
+
+  @Description("Get members success")
+  @Test
+  public void testGetUserhouseholdsByHouseholdIdSuccess() {
+    when(userhouseholdRepository.existsByUserIdAndHouseholdId(ME, HOUSEHOLD)).thenReturn(true);
+    when(restTemplate.getForObject(HOUSEHOLD_URI, HouseholdResponse.class)).thenReturn(householdResponse);
+    when(userhouseholdRepository.findAllByHouseholdId(HOUSEHOLD)).thenReturn(List.of(userhousehold));
+    when(restTemplate.getForObject(MY_USER_URI, UserResponse.class)).thenReturn(userResponse);
+
+    List<GetMembersResponse> response = userhouseholdService.getUserhouseholdsByHouseholdId(ME, HOUSEHOLD);
+
+    assertEquals(1, response.size());
+    assertEquals(ME, response.get(0).getUser().getId());
+    assertEquals("johndoe", response.get(0).getUser().getUsername());
+  }
+
+  // --- delete ---
+
+  @Description("Delete with invalid param")
+  @Test
+  public void testDeleteUserhouseholdByIdWithInvalidParam() {
+    assertThrows(UserhouseholdInvalidParamException.class, () -> userhouseholdService.deleteUserhouseholdById(ME, null));
+  }
+
+  @Description("Delete with userhousehold not found")
+  @Test
+  public void testDeleteUserhouseholdByIdWithUserhouseholdNotFound() {
+    when(userhouseholdRepository.findById(anyString())).thenReturn(Optional.empty());
+
+    assertThrows(UserhouseholdNotFoundException.class, () -> userhouseholdService.deleteUserhouseholdById(ME, "uh1"));
+  }
+
+  @Description("Cannot remove someone else from a household")
+  @Test
+  public void testDeleteUserhouseholdByIdOfAnotherUser() {
+    when(userhouseholdRepository.findById("uh1")).thenReturn(Optional.of(userhousehold));
+
+    assertThrows(UserhouseholdForbiddenException.class,
+        () -> userhouseholdService.deleteUserhouseholdById(OTHER, "uh1"));
+    verify(userhouseholdRepository, never()).deleteById(anyString());
+  }
+
+  @Description("Delete success")
+  @Test
+  public void testDeleteUserhouseholdByIdSuccess() {
+    when(userhouseholdRepository.findById("uh1")).thenReturn(Optional.of(userhousehold));
+
+    userhouseholdService.deleteUserhouseholdById(ME, "uh1");
+
+    verify(userhouseholdRepository, times(1)).deleteById("uh1");
+  }
+
+  // --- join ---
+
+  @Description("Join with invalid param")
+  @Test
+  public void testJoinHouseHoldWithInvalidParam() {
+    assertThrows(UserhouseholdInvalidParamException.class, () -> userhouseholdService.joinHouseHold(ME, null, null));
+  }
+
+  @Description("Cannot join on behalf of someone else")
+  @Test
+  public void testJoinHouseHoldForAnotherUser() {
+    assertThrows(UserhouseholdForbiddenException.class,
+        () -> userhouseholdService.joinHouseHold(ME, OTHER, INVITE_CODE));
+    verify(userhouseholdRepository, never()).save(any());
+  }
+
+  @Description("Join with user not found")
+  @Test
+  public void testJoinHouseHoldWithUserNotFound() {
+    when(restTemplate.getForObject(MY_USER_URI, UserResponse.class)).thenReturn(null);
+
+    assertThrows(UserNotFoundException.class, () -> userhouseholdService.joinHouseHold(ME, ME, INVITE_CODE));
+  }
+
+  @Description("Join with an unknown invitation code")
+  @Test
+  public void testJoinHouseHoldWithUnknownInviteCode() {
+    when(restTemplate.getForObject(MY_USER_URI, UserResponse.class)).thenReturn(userResponse);
+    when(restTemplate.getForObject(INVITE_URI, HouseholdResponse.class))
+        .thenThrow(new RestClientException("{\"message\":\"Invalid invitation code\"}"));
+
+    assertThrows(UserhouseholdInternalCommunicationException.class,
+        () -> userhouseholdService.joinHouseHold(ME, ME, INVITE_CODE));
+    verify(userhouseholdRepository, never()).save(any());
+  }
+
+  @Description("Joining with the raw household ID instead of the invitation code does not work")
+  @Test
+  public void testJoinHouseHoldWithHouseholdIdIsNotAnInviteCode() {
+    when(restTemplate.getForObject(MY_USER_URI, UserResponse.class)).thenReturn(userResponse);
+
+    assertThrows(HouseholdNotFoundException.class, () -> userhouseholdService.joinHouseHold(ME, ME, HOUSEHOLD));
+
+    // the code is resolved through the invite lookup, never the household-by-id endpoint
+    verify(restTemplate, never()).getForObject(eq(HOUSEHOLD_URI), eq(HouseholdResponse.class));
+    verify(userhouseholdRepository, never()).save(any());
+  }
+
+  @Description("Join when already a member")
+  @Test
+  public void testJoinHouseHoldWithUserAlreadyInHousehold() {
+    when(restTemplate.getForObject(MY_USER_URI, UserResponse.class)).thenReturn(userResponse);
+    when(restTemplate.getForObject(INVITE_URI, HouseholdResponse.class)).thenReturn(householdResponse);
+    when(userhouseholdRepository.existsByUserIdAndHouseholdId(ME, HOUSEHOLD)).thenReturn(true);
+
+    assertThrows(UserhouseholdUserInHouseholdException.class,
+        () -> userhouseholdService.joinHouseHold(ME, ME, INVITE_CODE));
+  }
+
+  @Description("Join success")
+  @Test
+  public void testJoinHouseHoldSuccess() {
+    when(restTemplate.getForObject(MY_USER_URI, UserResponse.class)).thenReturn(userResponse);
+    when(restTemplate.getForObject(INVITE_URI, HouseholdResponse.class)).thenReturn(householdResponse);
+    when(userhouseholdRepository.existsByUserIdAndHouseholdId(ME, HOUSEHOLD)).thenReturn(false);
+
+    Household response = userhouseholdService.joinHouseHold(ME, ME, INVITE_CODE);
+
+    assertEquals(HOUSEHOLD, response.getId());
+    ArgumentCaptor<Userhousehold> saved = ArgumentCaptor.forClass(Userhousehold.class);
+    verify(userhouseholdRepository).save(saved.capture());
+    assertEquals(ME, saved.getValue().getUserId());
+    assertEquals(HOUSEHOLD, saved.getValue().getHouseholdId());
+  }
+
+  // --- membership + URLs ---
+
+  @Description("Membership check")
+  @Test
+  public void testIsMember() {
+    when(userhouseholdRepository.existsByUserIdAndHouseholdId(ME, HOUSEHOLD)).thenReturn(true);
+
+    assertTrue(userhouseholdService.isMember(ME, HOUSEHOLD));
+    assertFalse(userhouseholdService.isMember(OTHER, HOUSEHOLD));
+    assertFalse(userhouseholdService.isMember(null, HOUSEHOLD));
+    assertFalse(userhouseholdService.isMember(ME, null));
+  }
+
+  @Description("IDs are encoded as single path segments in internal URLs")
+  @Test
+  public void testInternalUriEncodesSegments() {
+    URI uri = UserhouseholdServiceImpl.internalUri(UserhouseholdServiceImpl.USER_SERVICE, "../username/bob?x=1");
+
+    assertEquals("http://user-service/internal/v1/user/..%2Fusername%2Fbob%3Fx=1", uri.toString());
+  }
 }
