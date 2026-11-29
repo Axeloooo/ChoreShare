@@ -12,15 +12,17 @@ import com.choresync.userhousehold.model.UserhouseholdResponse.Household;
 public interface UserhouseholdService {
   String extractErrorMessage(RestClientException e);
 
-  UserhouseholdResponse createUserhousehold(UserhouseholdRequest userhouseholdRequest);
+  UserhouseholdResponse createUserhousehold(String callerId, UserhouseholdRequest userhouseholdRequest);
 
-  UserhouseholdResponse getUserhouseholdById(String id);
+  UserhouseholdResponse getUserhouseholdById(String callerId, String id);
 
-  List<UserhouseholdResponse> getUserhouseholdsByUserId(String userId);
+  List<UserhouseholdResponse> getUserhouseholdsByUserId(String callerId, String userId);
 
-  List<GetMembersResponse> getUserhouseholdsByHouseholdId(String householdId);
+  List<GetMembersResponse> getUserhouseholdsByHouseholdId(String callerId, String householdId);
 
-  Household joinHouseHold(String userId, String houseId);
+  Household joinHouseHold(String callerId, String userId, String inviteCode);
 
-  void deleteUserhouseholdById(String id);
+  void deleteUserhouseholdById(String callerId, String id);
+
+  boolean isMember(String userId, String householdId);
 }

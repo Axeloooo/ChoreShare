@@ -29,6 +29,9 @@ public class Household {
 
   private String name;
 
+  @Column(name = "invite_code", unique = true)
+  private String inviteCode;
+
   @CreationTimestamp
   @Column(name = "created_at")
   private Date createdAt;

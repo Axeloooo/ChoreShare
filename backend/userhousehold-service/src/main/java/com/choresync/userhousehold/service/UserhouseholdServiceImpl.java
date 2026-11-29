@@ -1,5 +1,6 @@
 package com.choresync.userhousehold.service;
 
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -7,8 +8,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.util.UriComponentsBuilder;
 
 import com.choresync.userhousehold.entity.Userhousehold;
+import com.choresync.userhousehold.exception.UserhouseholdForbiddenException;
 import com.choresync.userhousehold.exception.UserhouseholdInternalCommunicationException;
 import com.choresync.userhousehold.exception.UserhouseholdInvalidBodyException;
 import com.choresync.userhousehold.exception.UserhouseholdInvalidParamException;
@@ -20,17 +23,26 @@ import com.choresync.userhousehold.external.exception.UserNotFoundException;
 import com.choresync.userhousehold.external.request.HouseholdRequest;
 import com.choresync.userhousehold.external.response.HouseholdResponse;
 import com.choresync.userhousehold.external.response.UserResponse;
+import com.choresync.userhousehold.model.GetMembersResponse;
 import com.choresync.userhousehold.model.UserhouseholdRequest;
 import com.choresync.userhousehold.model.UserhouseholdResponse;
 import com.choresync.userhousehold.model.UserhouseholdResponse.Household;
-import com.choresync.userhousehold.model.GetMembersResponse;
 import com.choresync.userhousehold.repository.UserhouseholdRepository;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+/*
+ * Every public method takes the caller's user ID (from the X-User-Id header set
+ * by the api-gateway) and checks it against the membership table this service
+ * owns before touching household data.
+ */
 @Service
 public class UserhouseholdServiceImpl implements UserhouseholdService {
+  static final String USER_SERVICE = "http://user-service/internal/v1/user";
+  static final String HOUSEHOLD_SERVICE = "http://household-service/internal/v1/household";
+
   @Autowired
   private UserhouseholdRepository userhouseholdRepository;
 
@@ -66,7 +78,90 @@ public class UserhouseholdServiceImpl implements UserhouseholdService {
   }
 
   /*
-   * Creates a new userhousehold
+   * Builds an internal service URL; each segment is percent-encoded, so an ID
+   * containing "/" or "?" cannot point the request at a different endpoint.
+   */
+  static URI internalUri(String base, String... segments) {
+    return UriComponentsBuilder.fromHttpUrl(base).pathSegment(segments).build().encode().toUri();
+  }
+
+  private UserResponse fetchUser(String userId) {
+    try {
+      UserResponse userResponse = restTemplate.getForObject(internalUri(USER_SERVICE, userId), UserResponse.class);
+
+      if (userResponse == null) {
+        throw new UserNotFoundException("User not found");
+      }
+      return userResponse;
+    } catch (RestClientException e) {
+      throw new UserhouseholdInternalCommunicationException(extractErrorMessage(e));
+    }
+  }
+
+  private HouseholdResponse fetchHousehold(String householdId) {
+    try {
+      HouseholdResponse householdResponse = restTemplate.getForObject(
+          internalUri(HOUSEHOLD_SERVICE, householdId),
+          HouseholdResponse.class);
+
+      if (householdResponse == null) {
+        throw new HouseholdNotFoundException("Household not found");
+      }
+      return householdResponse;
+    } catch (RestClientException e) {
+      throw new UserhouseholdInternalCommunicationException(extractErrorMessage(e));
+    }
+  }
+
+  private void requireSelf(String callerId, String userId) {
+    if (callerId == null || !callerId.equals(userId)) {
+      throw new UserhouseholdForbiddenException("You can only act on your own account");
+    }
+  }
+
+  private void requireMember(String callerId, String householdId) {
+    if (!isMember(callerId, householdId)) {
+      throw new UserhouseholdForbiddenException("You are not a member of this household");
+    }
+  }
+
+  private static UserhouseholdResponse.Household toHousehold(HouseholdResponse householdResponse) {
+    return UserhouseholdResponse.Household
+        .builder()
+        .id(householdResponse.getId())
+        .name(householdResponse.getName())
+        .createdAt(householdResponse.getCreatedAt())
+        .updatedAt(householdResponse.getUpdatedAt())
+        .build();
+  }
+
+  private static UserhouseholdResponse toResponse(Userhousehold userhousehold, HouseholdResponse householdResponse) {
+    return UserhouseholdResponse
+        .builder()
+        .id(userhousehold.getId())
+        .userId(userhousehold.getUserId())
+        .household(toHousehold(householdResponse))
+        .createdAt(userhousehold.getCreatedAt())
+        .updatedAt(userhousehold.getUpdatedAt())
+        .build();
+  }
+
+  /*
+   * Whether a user belongs to a household. Backs the internal membership
+   * endpoint that other services use for their authorization checks.
+   */
+  @Override
+  public boolean isMember(String userId, String householdId) {
+    if (userId == null || householdId == null) {
+      return false;
+    }
+    return userhouseholdRepository.existsByUserIdAndHouseholdId(userId, householdId);
+  }
+
+  /*
+   * Creates a new household with the caller as its first member
+   * 
+   * @param callerId
    * 
    * @param userhouseholdRequest
    * 
@@ -74,29 +169,23 @@ public class UserhouseholdServiceImpl implements UserhouseholdService {
    * 
    * @throws UserhouseholdInvalidBodyException
    * 
+   * @throws UserhouseholdForbiddenException
+   * 
    * @throws UserNotFoundException
    * 
-   * @throws UserhouseholdInternalCommunicationException
-   * 
    * @throws HouseholdCreationException
+   * 
+   * @throws UserhouseholdInternalCommunicationException
    */
   @Override
-  public UserhouseholdResponse createUserhousehold(UserhouseholdRequest userhouseholdRequest) {
+  public UserhouseholdResponse createUserhousehold(String callerId, UserhouseholdRequest userhouseholdRequest) {
     if (userhouseholdRequest.getName() == null || userhouseholdRequest.getUserId() == null) {
       throw new UserhouseholdInvalidBodyException("Invalid request body");
     }
 
-    try {
-      UserResponse userResponse = restTemplate.getForObject(
-          "http://user-service/api/v1/user/" + userhouseholdRequest.getUserId(),
-          UserResponse.class);
+    requireSelf(callerId, userhouseholdRequest.getUserId());
 
-      if (userResponse == null) {
-        throw new UserNotFoundException("User not found");
-      }
-    } catch (RestClientException e) {
-      throw new UserhouseholdInternalCommunicationException(extractErrorMessage(e));
-    }
+    fetchUser(callerId);
 
     HouseholdRequest householdResquest = HouseholdRequest
         .builder()
@@ -107,7 +196,7 @@ public class UserhouseholdServiceImpl implements UserhouseholdService {
 
     try {
       fetchedHousehold = restTemplate.postForObject(
-          "http://household-service/api/v1/household",
+          internalUri(HOUSEHOLD_SERVICE),
           householdResquest,
           HouseholdResponse.class);
 
@@ -120,34 +209,19 @@ public class UserhouseholdServiceImpl implements UserhouseholdService {
 
     Userhousehold userhousehold = Userhousehold
         .builder()
-        .userId(userhouseholdRequest.getUserId())
+        .userId(callerId)
         .householdId(fetchedHousehold.getId())
         .build();
 
     Userhousehold newUserhousehold = userhouseholdRepository.save(userhousehold);
 
-    UserhouseholdResponse.Household household = UserhouseholdResponse.Household
-        .builder()
-        .id(fetchedHousehold.getId())
-        .name(fetchedHousehold.getName())
-        .createdAt(fetchedHousehold.getCreatedAt())
-        .updatedAt(fetchedHousehold.getUpdatedAt())
-        .build();
-
-    UserhouseholdResponse userhouseholdResponse = UserhouseholdResponse
-        .builder()
-        .id(newUserhousehold.getId())
-        .userId(newUserhousehold.getUserId())
-        .household(household)
-        .createdAt(newUserhousehold.getCreatedAt())
-        .updatedAt(newUserhousehold.getUpdatedAt())
-        .build();
-
-    return userhouseholdResponse;
+    return toResponse(newUserhousehold, fetchedHousehold);
   }
 
   /*
-   * Gets a userhousehold by id
+   * Gets a userhousehold by id; the caller must be a member of its household
+   * 
+   * @param callerId
    * 
    * @param id
    * 
@@ -157,12 +231,14 @@ public class UserhouseholdServiceImpl implements UserhouseholdService {
    * 
    * @throws UserhouseholdNotFoundException
    * 
-   * @throws UserhouseholdInternalCommunicationException
+   * @throws UserhouseholdForbiddenException
    * 
    * @throws HouseholdNotFoundException
+   * 
+   * @throws UserhouseholdInternalCommunicationException
    */
   @Override
-  public UserhouseholdResponse getUserhouseholdById(String id) {
+  public UserhouseholdResponse getUserhouseholdById(String callerId, String id) {
     if (id == null) {
       throw new UserhouseholdInvalidParamException("Invalid request param");
     }
@@ -170,43 +246,15 @@ public class UserhouseholdServiceImpl implements UserhouseholdService {
     Userhousehold userhousehold = userhouseholdRepository.findById(id).orElseThrow(
         () -> new UserhouseholdNotFoundException("Userhousehold not found"));
 
-    HouseholdResponse householdResponse;
+    requireMember(callerId, userhousehold.getHouseholdId());
 
-    try {
-      householdResponse = restTemplate
-          .getForObject(
-              "http://household-service/api/v1/household/" + userhousehold.getHouseholdId(),
-              HouseholdResponse.class);
-
-      if (householdResponse == null) {
-        throw new HouseholdNotFoundException("Household not found");
-      }
-    } catch (RestClientException e) {
-      throw new UserhouseholdInternalCommunicationException(extractErrorMessage(e));
-    }
-
-    UserhouseholdResponse.Household household = UserhouseholdResponse.Household
-        .builder()
-        .id(householdResponse.getId())
-        .name(householdResponse.getName())
-        .createdAt(householdResponse.getCreatedAt())
-        .updatedAt(householdResponse.getUpdatedAt())
-        .build();
-
-    UserhouseholdResponse userhouseholdResponse = UserhouseholdResponse
-        .builder()
-        .id(userhousehold.getId())
-        .userId(userhousehold.getUserId())
-        .household(household)
-        .createdAt(userhousehold.getCreatedAt())
-        .updatedAt(userhousehold.getUpdatedAt())
-        .build();
-
-    return userhouseholdResponse;
+    return toResponse(userhousehold, fetchHousehold(userhousehold.getHouseholdId()));
   }
 
   /*
-   * Gets userhouseholds by user id
+   * Gets the caller's own households
+   * 
+   * @param callerId
    * 
    * @param userId
    * 
@@ -214,75 +262,37 @@ public class UserhouseholdServiceImpl implements UserhouseholdService {
    * 
    * @throws UserhouseholdInvalidParamException
    * 
+   * @throws UserhouseholdForbiddenException
+   * 
    * @throws UserNotFoundException
    * 
    * @throws UserhouseholdInternalCommunicationException
-   * 
-   * @throws HouseholdNotFoundException
    */
   @Override
-  public List<UserhouseholdResponse> getUserhouseholdsByUserId(String userId) {
+  public List<UserhouseholdResponse> getUserhouseholdsByUserId(String callerId, String userId) {
     if (userId == null) {
       throw new UserhouseholdInvalidParamException("Invalid request param");
     }
 
-    try {
-      UserResponse userResponse = restTemplate.getForObject(
-          "http://user-service/api/v1/user/" + userId,
-          UserResponse.class);
+    requireSelf(callerId, userId);
 
-      if (userResponse == null) {
-        throw new UserNotFoundException("User not found");
-      }
-    } catch (RestClientException e) {
-      throw new UserhouseholdInternalCommunicationException(extractErrorMessage(e));
-    }
+    fetchUser(userId);
 
     List<Userhousehold> userhouseholds = userhouseholdRepository.findAllByUserId(userId);
 
     List<UserhouseholdResponse> userhouseholdResponses = new ArrayList<>();
 
     for (Userhousehold userhousehold : userhouseholds) {
-      HouseholdResponse householdResponse;
-
-      try {
-        householdResponse = restTemplate
-            .getForObject(
-                "http://household-service/api/v1/household/" + userhousehold.getHouseholdId(),
-                HouseholdResponse.class);
-
-        if (householdResponse == null) {
-          throw new HouseholdNotFoundException("Household not found");
-        }
-      } catch (RestClientException e) {
-        throw new UserhouseholdInternalCommunicationException(extractErrorMessage(e));
-      }
-
-      UserhouseholdResponse.Household household = UserhouseholdResponse.Household
-          .builder()
-          .id(householdResponse.getId())
-          .name(householdResponse.getName())
-          .createdAt(householdResponse.getCreatedAt())
-          .updatedAt(householdResponse.getUpdatedAt())
-          .build();
-
-      UserhouseholdResponse userhouseholdResponse = UserhouseholdResponse
-          .builder()
-          .id(userhousehold.getId())
-          .userId(userhousehold.getUserId())
-          .household(household)
-          .createdAt(userhousehold.getCreatedAt())
-          .updatedAt(userhousehold.getUpdatedAt())
-          .build();
-
-      userhouseholdResponses.add(userhouseholdResponse);
+      userhouseholdResponses.add(toResponse(userhousehold, fetchHousehold(userhousehold.getHouseholdId())));
     }
 
     return userhouseholdResponses;
   }
 
   /*
-   * Gets userhouseholds by household id
+   * Gets the members of a household; the caller must be one of them
+   * 
+   * @param callerId
    * 
    * @param householdId
    * 
@@ -290,61 +300,30 @@ public class UserhouseholdServiceImpl implements UserhouseholdService {
    * 
    * @throws UserhouseholdInvalidParamException
    * 
+   * @throws UserhouseholdForbiddenException
+   * 
    * @throws HouseholdNotFoundException
+   * 
+   * @throws UserNotFoundException
    * 
    * @throws UserhouseholdInternalCommunicationException
    */
   @Override
-  public List<GetMembersResponse> getUserhouseholdsByHouseholdId(String householdId) {
+  public List<GetMembersResponse> getUserhouseholdsByHouseholdId(String callerId, String householdId) {
     if (householdId == null) {
       throw new UserhouseholdInvalidParamException("Invalid request param");
     }
 
-    try {
-      HouseholdResponse householdResponse = restTemplate
-          .getForObject(
-              "http://household-service/api/v1/household/" + householdId,
-              HouseholdResponse.class);
+    requireMember(callerId, householdId);
 
-      if (householdResponse == null) {
-        throw new HouseholdNotFoundException("Household not found");
-      }
-    } catch (RestClientException e) {
-      throw new UserhouseholdInternalCommunicationException(extractErrorMessage(e));
-    }
+    HouseholdResponse householdResponse = fetchHousehold(householdId);
 
     List<Userhousehold> userhouseholds = userhouseholdRepository.findAllByHouseholdId(householdId);
 
     List<GetMembersResponse> userhouseholdResponses = new ArrayList<>();
 
     for (Userhousehold userhousehold : userhouseholds) {
-      HouseholdResponse householdResponse;
-
-      try {
-        householdResponse = restTemplate.getForObject(
-            "http://household-service/api/v1/household/" + userhousehold.getHouseholdId(),
-            HouseholdResponse.class);
-
-        if (householdResponse == null) {
-          throw new HouseholdNotFoundException("Household not found");
-        }
-      } catch (RestClientException e) {
-        throw new UserhouseholdInternalCommunicationException(extractErrorMessage(e));
-      }
-
-      UserResponse userResponse;
-
-      try {
-        userResponse = restTemplate.getForObject(
-            "http://user-service/api/v1/user/" + userhousehold.getUserId(),
-            UserResponse.class);
-
-        if (userResponse == null) {
-          throw new UserNotFoundException("User not found");
-        }
-      } catch (RestClientException e) {
-        throw new UserhouseholdInternalCommunicationException(extractErrorMessage(e));
-      }
+      UserResponse userResponse = fetchUser(userhousehold.getUserId());
 
       GetMembersResponse.Household household = GetMembersResponse.Household
           .builder()
@@ -379,69 +358,70 @@ public class UserhouseholdServiceImpl implements UserhouseholdService {
   }
 
   /*
-   * Deletes a userhousehold by id
+   * Deletes a userhousehold (leaves a household); only the member themselves
+   * 
+   * @param callerId
    * 
    * @param id
    * 
    * @throws UserhouseholdInvalidParamException
    * 
    * @throws UserhouseholdNotFoundException
+   * 
+   * @throws UserhouseholdForbiddenException
    */
   @Override
-  public void deleteUserhouseholdById(String id) {
+  public void deleteUserhouseholdById(String callerId, String id) {
     if (id == null) {
       throw new UserhouseholdInvalidParamException("Invalid request param");
     }
 
-    if (!userhouseholdRepository.existsById(id)) {
-      throw new UserhouseholdNotFoundException("Userhousehold not found");
-    }
+    Userhousehold userhousehold = userhouseholdRepository.findById(id).orElseThrow(
+        () -> new UserhouseholdNotFoundException("Userhousehold not found"));
+
+    requireSelf(callerId, userhousehold.getUserId());
 
     userhouseholdRepository.deleteById(id);
   }
 
   /*
-   * Joins a user to a household
+   * Joins the caller to the household an invite code belongs to
+   * 
+   * @param callerId
    * 
    * @param userId
    * 
-   * @param houseId
+   * @param inviteCode
    * 
    * @return Household
    * 
    * @throws UserhouseholdInvalidParamException
    * 
+   * @throws UserhouseholdForbiddenException
+   * 
    * @throws UserNotFoundException
    * 
-   * @throws UserhouseholdInternalCommunicationException
+   * @throws HouseholdNotFoundException
    * 
    * @throws UserhouseholdUserInHouseholdException
    * 
-   * @throws HouseholdNotFoundException
+   * @throws UserhouseholdInternalCommunicationException
    */
   @Override
-  public Household joinHouseHold(String userId, String houseId) {
-    if (userId == null || houseId == null) {
+  public Household joinHouseHold(String callerId, String userId, String inviteCode) {
+    if (userId == null || inviteCode == null) {
       throw new UserhouseholdInvalidParamException("Invalid request param");
     }
 
-    try {
-      UserResponse userResponse = restTemplate.getForObject(
-          "http://user-service/api/v1/user/" + userId,
-          UserResponse.class);
+    requireSelf(callerId, userId);
 
-      if (userResponse == null) {
-        throw new UserNotFoundException("User not found");
-      }
-    } catch (RestClientException e) {
-      throw new UserhouseholdInternalCommunicationException(extractErrorMessage(e));
-    }
+    fetchUser(userId);
 
     HouseholdResponse householdResponse;
 
     try {
       householdResponse = restTemplate.getForObject(
-          "http://household-service/api/v1/household/" + houseId,
+          internalUri(HOUSEHOLD_SERVICE, "invite", inviteCode),
           HouseholdResponse.class);
 
       if (householdResponse == null) {
@@ -451,30 +431,18 @@ public class UserhouseholdServiceImpl implements UserhouseholdService {
       throw new UserhouseholdInternalCommunicationException(extractErrorMessage(e));
     }
 
-    UserhouseholdResponse.Household household = UserhouseholdResponse.Household
-        .builder()
-        .id(householdResponse.getId())
-        .name(householdResponse.getName())
-        .createdAt(householdResponse.getCreatedAt())
-        .updatedAt(householdResponse.getUpdatedAt())
-        .build();
-
-    List<Userhousehold> userhouseholds = userhouseholdRepository.findAllByUserId(userId);
-
-    for (Userhousehold userhousehold : userhouseholds) {
-      if (userhousehold.getHouseholdId().equals(houseId)) {
-        throw new UserhouseholdUserInHouseholdException("User already in household");
-      }
+    if (isMember(userId, householdResponse.getId())) {
+      throw new UserhouseholdUserInHouseholdException("User already in household");
     }
 
     Userhousehold userHousehold = Userhousehold
         .builder()
         .userId(userId)
-        .householdId(houseId)
+        .householdId(householdResponse.getId())
         .build();
 
     userhouseholdRepository.save(userHousehold);
 
-    return household;
+    return toHousehold(householdResponse);
   }
 }
