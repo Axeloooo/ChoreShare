@@ -6,7 +6,6 @@ import static org.mockito.Mockito.*;
 
 import java.util.Collections;
 import java.util.Date;
-import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -134,42 +133,6 @@ class UserServiceImplTest {
     verify(userRepository, times(1)).findByUsername(anyString());
     verify(userRepository, times(1)).findByPhone(anyString());
     verify(userRepository, times(1)).save(any(User.class));
-  }
-
-  @Description("GET /api/v1/user - Test get all users when no users exist")
-  @Test
-  public void testGetAllUsersWhenNoUsersExist() {
-    when(userRepository.findAll()).thenReturn(Collections.emptyList());
-
-    List<UserResponse> response = userService.getAllUsers();
-
-    assertTrue(response.isEmpty());
-  }
-
-  @Description("GET /api/v1/user - Test get all users when users exist")
-  @Test
-  public void testGetAllUsersWhenUsersExist() {
-    List<User> users = Collections.singletonList(user);
-
-    when(userRepository.findAll()).thenReturn(users);
-
-    List<UserResponse> response = userService.getAllUsers();
-
-    assertNotNull(response);
-    assertFalse(response.isEmpty());
-    assertEquals(1, response.size());
-    assertEquals(user.getId(), response.get(0).getId());
-    assertEquals(user.getFirstName(), response.get(0).getFirstName());
-    assertEquals(user.getLastName(), response.get(0).getLastName());
-    assertEquals(user.getUsername(), response.get(0).getUsername());
-    assertEquals(user.getEmail(), response.get(0).getEmail());
-    assertEquals(user.getPhone(), response.get(0).getPhone());
-    assertEquals(user.getStreak(), response.get(0).getStreak());
-    assertEquals(user.getMissedChores(), response.get(0).getMissedChores());
-    assertEquals(user.getCreatedAt(), response.get(0).getCreatedAt());
-    assertEquals(user.getUpdatedAt(), response.get(0).getUpdatedAt());
-
-    verify(userRepository, times(1)).findAll();
   }
 
   @Description("GET /api/v1/user/{id} - Test get user by id with invalid param")

@@ -1,7 +1,5 @@
 package com.choresync.user.service;
 
-import java.util.ArrayList;
-import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -86,37 +84,6 @@ public class UserServiceImpl implements UserService {
         .build();
 
     return authResponse;
-  }
-
-  /*
-   * Get all users
-   * 
-   * @return List<UserResponse>
-   */
-  @Override
-  public List<UserResponse> getAllUsers() {
-    List<User> users = userRepository.findAll();
-
-    List<UserResponse> userListResponse = new ArrayList<>();
-
-    for (User user : users) {
-      UserResponse userResponse = UserResponse.builder()
-          .id(user.getId())
-          .firstName(user.getFirstName())
-          .lastName(user.getLastName())
-          .username(user.getUsername())
-          .email(user.getEmail())
-          .phone(user.getPhone())
-          .streak(user.getStreak())
-          .missedChores(user.getMissedChores())
-          .createdAt(user.getCreatedAt())
-          .updatedAt(user.getUpdatedAt())
-          .build();
-
-      userListResponse.add(userResponse);
-    }
-
-    return userListResponse;
   }
 
   /*
