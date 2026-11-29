@@ -22,7 +22,11 @@ public class JwtUtil {
     this.signKey = Keys.hmacShaKeyFor(Decoders.BASE64.decode(secret));
   }
 
-  public void validateToken(final String token) {
-    Jwts.parserBuilder().setSigningKey(signKey).build().parseClaimsJws(token);
+  /*
+   * Verifies the token's signature and expiry and returns its subject (the
+   * user ID). Throws if the token is invalid.
+   */
+  public String validateToken(final String token) {
+    return Jwts.parserBuilder().setSigningKey(signKey).build().parseClaimsJws(token).getBody().getSubject();
   }
 }
