@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.net.URI;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -59,5 +61,17 @@ public class InternalEndpointSecurityTest {
         .andExpect(status().is4xxClientError());
 
     verify(userhouseholdService, never()).getUserhouseholdsByHouseholdId(anyString(), anyString());
+  }
+
+  @Test
+  public void membershipTokenCannotBeBypassedWithPathTricks() throws Exception {
+    mockMvc.perform(get("/internal;/v1/userhousehold/membership").param("userId", "u").param("householdId", "h"))
+        .andExpect(status().isForbidden());
+    mockMvc.perform(get(URI.create("/%69nternal/v1/userhousehold/membership?userId=u&householdId=h")))
+        .andExpect(status().isForbidden());
+    mockMvc.perform(get(URI.create("/internal%2Fv1/userhousehold/membership?userId=u&householdId=h")))
+        .andExpect(status().is4xxClientError());
+
+    verify(userhouseholdService, never()).isMember(anyString(), anyString());
   }
 }

@@ -11,6 +11,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.net.URI;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -100,5 +102,43 @@ public class UserControllerSecurityTest {
 
     mockMvc.perform(get("/internal/v1/user/username/bob").header(Headers.INTERNAL_TOKEN, "test-internal-token"))
         .andExpect(status().isOk());
+  }
+
+  /*
+   * Spring MVC matches controllers on the decoded path with ";params" removed.
+   * These variants all route (or try to route) to an internal controller, so the
+   * token check must apply to them too.
+   */
+  @Test
+  public void internalTokenCannotBeBypassedWithPathParameters() throws Exception {
+    mockMvc.perform(get("/internal;/v1/user/username/bob"))
+        .andExpect(status().isForbidden());
+    mockMvc.perform(get("/internal;x=y/v1;a=b/user/username/bob"))
+        .andExpect(status().isForbidden());
+    mockMvc.perform(post("/internal;/v1/user").contentType(MediaType.APPLICATION_JSON).content("{}"))
+        .andExpect(status().isForbidden());
+
+    verify(userService, never()).getUserByUsername(anyString());
+    verify(userService, never()).createUser(any());
+  }
+
+  @Test
+  public void internalTokenCannotBeBypassedWithPercentEncoding() throws Exception {
+    mockMvc.perform(get(URI.create("/%69nternal/v1/user/username/bob")))
+        .andExpect(status().isForbidden());
+    mockMvc.perform(get(URI.create("/internal/v1/%75ser/username/bob")))
+        .andExpect(status().isForbidden());
+
+    verify(userService, never()).getUserByUsername(anyString());
+  }
+
+  @Test
+  public void encodedSlashDoesNotReachInternalEndpoints() throws Exception {
+    mockMvc.perform(get(URI.create("/internal%2Fv1/user/username/bob")))
+        .andExpect(status().is4xxClientError());
+    mockMvc.perform(get(URI.create("/internal/v1%2Fuser/username/bob")))
+        .andExpect(status().is4xxClientError());
+
+    verify(userService, never()).getUserByUsername(anyString());
   }
 }

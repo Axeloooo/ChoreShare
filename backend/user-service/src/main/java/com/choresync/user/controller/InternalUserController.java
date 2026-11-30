@@ -17,7 +17,7 @@ import com.choresync.user.service.UserService;
 
 /*
  * Service-to-service endpoints. Not routed by the api-gateway and protected by
- * InternalTokenFilter. UserAuthResponse includes the password hash, so these
+ * InternalTokenInterceptor. UserAuthResponse includes the password hash, so these
  * must never be exposed publicly.
  */
 @RestController
