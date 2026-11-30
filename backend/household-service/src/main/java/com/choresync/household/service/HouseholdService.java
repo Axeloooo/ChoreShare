@@ -12,5 +12,4 @@ public interface HouseholdService {
 
   HouseholdResponse getHouseholdByInviteCode(String inviteCode);
 
-  void deleteHousehold(String callerId, String id);
 }

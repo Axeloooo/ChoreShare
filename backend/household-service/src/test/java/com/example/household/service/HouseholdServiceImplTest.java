@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -190,38 +189,4 @@ public class HouseholdServiceImplTest {
     assertThrows(HouseholdInvalidParamException.class, () -> householdService.getHouseholdByInviteCode(" "));
   }
 
-  @Description("Delete household by id with invalid param")
-  @Test
-  public void testDeleteHouseholdByIdWithInvalidParam() {
-    assertThrows(HouseholdInvalidParamException.class, () -> householdService.deleteHousehold("user1", null));
-  }
-
-  @Description("Delete household by id with household not found")
-  @Test
-  public void testDeleteHouseholdByIdWithHouseholdNotFound() {
-    when(householdRepository.existsById(anyString())).thenReturn(false);
-
-    assertThrows(HouseholdNotFoundException.class, () -> householdService.deleteHousehold("user1", "1"));
-  }
-
-  @Description("Delete household by id success")
-  @Test
-  public void testDeleteHouseholdByIdSuccess() {
-    when(householdRepository.existsById(anyString())).thenReturn(true);
-    doNothing().when(householdRepository).deleteById(anyString());
-    householdService.deleteHousehold("user1", "1");
-
-    verify(membershipChecker, times(1)).requireMember("user1", "1");
-    verify(householdRepository, times(1)).deleteById("1");
-  }
-
-  @Description("A non-member cannot delete a household")
-  @Test
-  public void testDeleteHouseholdByIdAsNonMember() {
-    when(householdRepository.existsById(anyString())).thenReturn(true);
-    doThrow(new HouseholdForbiddenException("not a member")).when(membershipChecker).requireMember("intruder", "1");
-
-    assertThrows(HouseholdForbiddenException.class, () -> householdService.deleteHousehold("intruder", "1"));
-    verify(householdRepository, never()).deleteById(anyString());
-  }
 }
