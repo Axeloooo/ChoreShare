@@ -115,34 +115,6 @@ public class HouseholdServiceImpl implements HouseholdService {
   }
 
   /*
-   * This method deletes a household by id if the caller is a member of it
-   * 
-   * @param callerId
-   * 
-   * @param id
-   * 
-   * @throws HouseholdInvalidParamException
-   * 
-   * @throws HouseholdNotFoundException
-   * 
-   * @throws HouseholdForbiddenException
-   */
-  @Override
-  public void deleteHousehold(String callerId, String id) {
-    if (id == null) {
-      throw new HouseholdInvalidParamException("Invalid requets parameter");
-    }
-
-    if (!householdRepository.existsById(id)) {
-      throw new HouseholdNotFoundException("Household not found");
-    }
-
-    membershipChecker.requireMember(callerId, id);
-
-    householdRepository.deleteById(id);
-  }
-
-  /*
    * Households created before invite codes existed get one the first time they
    * are read.
    */
