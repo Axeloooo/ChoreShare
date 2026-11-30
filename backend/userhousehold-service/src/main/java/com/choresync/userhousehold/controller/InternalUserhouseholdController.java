@@ -13,7 +13,7 @@ import com.choresync.userhousehold.service.UserhouseholdService;
 
 /*
  * Service-to-service endpoints. Not routed by the api-gateway and protected by
- * InternalTokenFilter. Other services call this before touching
+ * InternalTokenInterceptor. Other services call this before touching
  * household-scoped data.
  */
 @RestController

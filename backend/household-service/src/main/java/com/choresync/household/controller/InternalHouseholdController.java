@@ -16,7 +16,7 @@ import com.choresync.household.service.HouseholdService;
 
 /*
  * Service-to-service endpoints. Not routed by the api-gateway and protected by
- * InternalTokenFilter.
+ * InternalTokenInterceptor.
  */
 @RestController
 @RequestMapping("/internal/v1/household")
