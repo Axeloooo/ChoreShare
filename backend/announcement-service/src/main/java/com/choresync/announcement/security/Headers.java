@@ -10,6 +10,12 @@ public final class Headers {
   /* Shared secret that service-to-service calls send to /internal/** endpoints. */
   public static final String INTERNAL_TOKEN = "X-Internal-Token";
 
+  /*
+   * Shared secret the api-gateway adds to every request it forwards. /api/**
+   * endpoints reject requests without it (see GatewayTokenInterceptor).
+   */
+  public static final String GATEWAY_TOKEN = "X-Gateway-Token";
+
   private Headers() {
   }
 }
