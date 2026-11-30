@@ -33,6 +33,7 @@ import com.choresync.event.model.EventRequest;
 import com.choresync.event.model.EventResponse;
 import com.choresync.event.repository.EventRepository;
 import com.choresync.event.security.MembershipChecker;
+import com.choresync.event.security.UserDirectory;
 
 public class EventServiceImplTest {
 
@@ -45,6 +46,9 @@ public class EventServiceImplTest {
 
   @Mock
   private MembershipChecker membershipChecker;
+
+  @Mock
+  private UserDirectory userDirectory;
 
   @InjectMocks
   private EventServiceImpl eventService;
@@ -78,6 +82,7 @@ public class EventServiceImplTest {
         .build();
 
     doThrow(new EventForbiddenException("not a member")).when(membershipChecker).requireMember(INTRUDER, HOUSEHOLD);
+    when(userDirectory.usernameOf(ME)).thenReturn("johndoe");
     when(eventRepository.save(any(Event.class))).thenAnswer(invocation -> invocation.getArgument(0));
   }
 
@@ -217,5 +222,13 @@ public class EventServiceImplTest {
     when(eventRepository.findById(anyString())).thenReturn(Optional.empty());
 
     assertThrows(EventNotFoundException.class, () -> eventService.deleteEvent(ME, "event1"));
+  }
+
+  @Description("The stored username is the caller's, not the one in the request body")
+  @Test
+  public void testCreateEventIgnoresSpoofedUsername() {
+    eventRequest.setUsername("admin");
+
+    assertEquals("johndoe", eventService.createEvent(ME, eventRequest).getUsername());
   }
 }

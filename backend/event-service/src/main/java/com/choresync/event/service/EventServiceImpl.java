@@ -16,6 +16,7 @@ import com.choresync.event.model.EventRequest;
 import com.choresync.event.model.EventResponse;
 import com.choresync.event.repository.EventRepository;
 import com.choresync.event.security.MembershipChecker;
+import com.choresync.event.security.UserDirectory;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -31,6 +32,9 @@ public class EventServiceImpl implements EventService {
 
   @Autowired
   private MembershipChecker membershipChecker;
+
+  @Autowired
+  private UserDirectory userDirectory;
 
   /*
    * Extracts the error message from a RestClientException
@@ -98,6 +102,7 @@ public class EventServiceImpl implements EventService {
 
   /*
    * Creates a new event as the caller, in a household the caller belongs to.
+   * The stored username is the caller's, whatever the request body says.
    * 
    * @throws EventInvalidBodyException
    * 
@@ -108,7 +113,6 @@ public class EventServiceImpl implements EventService {
   @Override
   public EventResponse createEvent(String callerId, EventRequest eventRequest) {
     if (eventRequest.getTitle() == null || eventRequest.getUserId() == null
-        || eventRequest.getUsername() == null
         || eventRequest.getStartTime() == null
         || eventRequest.getHouseholdId() == null) {
       throw new EventInvalidBodyException("Invalid request body");
@@ -122,7 +126,7 @@ public class EventServiceImpl implements EventService {
         .householdId(eventRequest.getHouseholdId())
         .title(eventRequest.getTitle())
         .userId(eventRequest.getUserId())
-        .username(eventRequest.getUsername())
+        .username(userDirectory.usernameOf(callerId))
         .startTime(eventRequest.getStartTime())
         .endTime(eventRequest.getEndTime())
         .build();
