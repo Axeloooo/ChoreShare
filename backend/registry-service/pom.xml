@@ -5,7 +5,7 @@
 	<parent>
 		<groupId>org.springframework.boot</groupId>
 		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>3.2.3</version>
+		<version>3.3.13</version>
 		<relativePath/> <!-- lookup parent from repository -->
 	</parent>
 	<groupId>com.choresync</groupId>
@@ -15,7 +15,19 @@
 	<description>Registry service for the ChoreSync App</description>
 	<properties>
 		<java.version>17</java.version>
-		<spring-cloud.version>2023.0.0</spring-cloud.version>
+		<spring-cloud.version>2023.0.6</spring-cloud.version>
+		<!-- Security override: tomcat-embed-core CVEs not fixed by the Boot 3.3 BOM -->
+		<tomcat.version>10.1.62</tomcat.version>
+		<!-- Security override: netty-handler/codec CVEs not fixed by the Boot 3.3 BOM -->
+		<netty.version>4.1.141.Final</netty.version>
+		<!-- Security override: required by Spring Security 6.5.x; fixes high CVEs in Spring Framework 6.1.x -->
+		<spring-framework.version>6.2.19</spring-framework.version>
+		<!-- Security override: critical CVE in spring-security-web 6.3.x (fixed in 6.5.9+) -->
+		<spring-security.version>6.5.11</spring-security.version>
+		<!-- Security override: high CVEs in jackson-databind/jackson-core 2.17.x -->
+		<jackson-bom.version>2.18.12</jackson-bom.version>
+		<!-- Security override: high CVE in assertj-core 3.25.x (test scope) -->
+		<assertj.version>3.27.7</assertj.version>
 	</properties>
 
 	<dependencies>
@@ -52,6 +64,18 @@
 				<version>${spring-cloud.version}</version>
 				<type>pom</type>
 				<scope>import</scope>
+			</dependency>
+			<!-- Security: pin Bouncy Castle (transitive via Spring Cloud) past CVEs in 1.74 -->
+			<dependency>
+				<groupId>org.bouncycastle</groupId>
+				<artifactId>bcprov-jdk18on</artifactId>
+				<version>1.87</version>
+			</dependency>
+			<!-- Security: pin Guava (transitive via Spring Cloud Netflix) past high CVE in 33.0.0 -->
+			<dependency>
+				<groupId>com.google.guava</groupId>
+				<artifactId>guava</artifactId>
+				<version>33.7.2-jre</version>
 			</dependency>
 		</dependencies>
 	</dependencyManagement>
