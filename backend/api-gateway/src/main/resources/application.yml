@@ -1,6 +1,11 @@
 server:
   port: 8888
 
+gateway:
+  # Shared secret sent to the backend services on every request; they reject
+  # /api/** requests without it.
+  token: ${GATEWAY_API_TOKEN:}
+
 jwt:
   # Base64-encoded HMAC key (>= 256 bits), shared with auth-service.
   secret: ${JWT_SECRET}

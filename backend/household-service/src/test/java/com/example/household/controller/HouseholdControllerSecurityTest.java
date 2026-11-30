@@ -13,7 +13,11 @@ import java.net.URI;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcBuilderCustomizer;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.web.servlet.MockMvc;
@@ -26,9 +30,21 @@ import com.choresync.household.security.Headers;
 import com.choresync.household.service.HouseholdService;
 
 @WebMvcTest(controllers = { HouseholdController.class, InternalHouseholdController.class }, properties = {
-    "internal.token=test-internal-token", "spring.cloud.config.enabled=false", "eureka.client.enabled=false" })
+    "internal.token=test-internal-token", "gateway.token=" + HouseholdControllerSecurityTest.GATEWAY_TOKEN, "spring.cloud.config.enabled=false", "eureka.client.enabled=false" })
 @ContextConfiguration(classes = HouseholdServiceApplication.class)
+@Import(HouseholdControllerSecurityTest.ViaGateway.class)
 public class HouseholdControllerSecurityTest {
+
+  static final String GATEWAY_TOKEN = "test-gateway-token";
+
+  /* Requests in these tests arrive through the api-gateway unless a test overrides the header. */
+  @TestConfiguration
+  static class ViaGateway {
+    @Bean
+    MockMvcBuilderCustomizer gatewayTokenHeader() {
+      return builder -> builder.defaultRequest(get("/").header(Headers.GATEWAY_TOKEN, GATEWAY_TOKEN));
+    }
+  }
 
   @Autowired
   private MockMvc mockMvc;

@@ -51,6 +51,11 @@ spec:
                 secretKeyRef:
                   name: choreshare-secrets
                   key: INTERNAL_API_TOKEN
+            - name: GATEWAY_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: choreshare-secrets
+                  key: GATEWAY_API_TOKEN
             - name: CONFIG_SERVICE_URI
               valueFrom:
                 configMapKeyRef:
