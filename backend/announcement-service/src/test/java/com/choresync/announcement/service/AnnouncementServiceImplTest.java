@@ -2,6 +2,7 @@ package com.choresync.announcement.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -32,6 +33,7 @@ import com.choresync.announcement.model.AnnouncementRequest;
 import com.choresync.announcement.model.AnnouncementResponse;
 import com.choresync.announcement.repository.AnnouncementRepository;
 import com.choresync.announcement.security.MembershipChecker;
+import com.choresync.announcement.security.UserDirectory;
 
 public class AnnouncementServiceImplTest {
 
@@ -44,6 +46,9 @@ public class AnnouncementServiceImplTest {
 
   @Mock
   private MembershipChecker membershipChecker;
+
+  @Mock
+  private UserDirectory userDirectory;
 
   @InjectMocks
   private AnnouncementServiceImpl announcementService;
@@ -74,6 +79,7 @@ public class AnnouncementServiceImplTest {
 
     doThrow(new AnnouncementForbiddenException("not a member")).when(membershipChecker)
         .requireMember(INTRUDER, HOUSEHOLD);
+    when(userDirectory.usernameOf(ME)).thenReturn("johndoe");
     when(announcementRepository.save(any(Announcement.class))).thenAnswer(invocation -> invocation.getArgument(0));
   }
 
@@ -237,5 +243,31 @@ public class AnnouncementServiceImplTest {
     when(announcementRepository.findById(anyString())).thenReturn(Optional.empty());
 
     assertThrows(AnnouncementNotFoundException.class, () -> announcementService.deleteAnnouncement(ME, "a1"));
+  }
+
+  @Description("A non-blank author becomes the caller's own username")
+  @Test
+  public void testCreateAnnouncementIgnoresSpoofedAuthor() {
+    announcementRequest.setAuthor("The Landlord");
+
+    assertEquals("johndoe", announcementService.createAnnouncement(ME, announcementRequest).getAuthor());
+  }
+
+  @Description("A blank author keeps the announcement anonymous")
+  @Test
+  public void testCreateAnnouncementAnonymously() {
+    announcementRequest.setAuthor(null);
+
+    assertNull(announcementService.createAnnouncement(ME, announcementRequest).getAuthor());
+    verify(userDirectory, never()).usernameOf(anyString());
+  }
+
+  @Description("Editing cannot put someone else's name on an announcement")
+  @Test
+  public void testEditAnnouncementIgnoresSpoofedAuthor() {
+    when(announcementRepository.findById("a1")).thenReturn(Optional.of(announcement));
+    announcementRequest.setAuthor("someone-else");
+
+    assertEquals("johndoe", announcementService.editAnnouncement(ME, "a1", announcementRequest).getAuthor());
   }
 }

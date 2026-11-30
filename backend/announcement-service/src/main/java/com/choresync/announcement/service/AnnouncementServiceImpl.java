@@ -16,6 +16,7 @@ import com.choresync.announcement.model.AnnouncementRequest;
 import com.choresync.announcement.model.AnnouncementResponse;
 import com.choresync.announcement.repository.AnnouncementRepository;
 import com.choresync.announcement.security.MembershipChecker;
+import com.choresync.announcement.security.UserDirectory;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -32,6 +33,9 @@ public class AnnouncementServiceImpl implements AnnouncementService {
 
   @Autowired
   private MembershipChecker membershipChecker;
+
+  @Autowired
+  private UserDirectory userDirectory;
 
   /*
    * Extracts the error message from a RestClientException
@@ -73,6 +77,18 @@ public class AnnouncementServiceImpl implements AnnouncementService {
     if (callerId == null || !callerId.equals(userId)) {
       throw new AnnouncementForbiddenException("User not allowed to perform this action");
     }
+  }
+
+  /*
+   * The client sends either the user's own username ("Show Author") or nothing
+   * ("Submit Anonymously"). Keep that choice, but never store a name the caller
+   * typed: a non-blank author always becomes the caller's own username.
+   */
+  private String authorFor(String callerId, String requestedAuthor) {
+    if (requestedAuthor == null || requestedAuthor.isBlank()) {
+      return null;
+    }
+    return userDirectory.usernameOf(callerId);
   }
 
   private static AnnouncementResponse toResponse(Announcement announcement) {
@@ -119,7 +135,7 @@ public class AnnouncementServiceImpl implements AnnouncementService {
         .householdId(announcementRequest.getHouseholdId())
         .message(announcementRequest.getMessage())
         .userId(announcementRequest.getUserId())
-        .author(announcementRequest.getAuthor())
+        .author(authorFor(callerId, announcementRequest.getAuthor()))
         .build();
 
     return toResponse(announcementRepository.save(announcement));
@@ -185,7 +201,7 @@ public class AnnouncementServiceImpl implements AnnouncementService {
     requireSelf(callerId, announcement.getUserId());
 
     announcement.setMessage(announcementRequest.getMessage());
-    announcement.setAuthor(announcementRequest.getAuthor());
+    announcement.setAuthor(authorFor(callerId, announcementRequest.getAuthor()));
 
     return toResponse(announcementRepository.save(announcement));
   }
