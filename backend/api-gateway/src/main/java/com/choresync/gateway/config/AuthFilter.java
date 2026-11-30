@@ -1,5 +1,6 @@
 package com.choresync.gateway.config;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.filter.GatewayFilter;
 import org.springframework.cloud.gateway.filter.factory.AbstractGatewayFilterFactory;
 import org.springframework.http.HttpHeaders;
@@ -16,21 +17,30 @@ import com.choresync.gateway.util.JwtUtil;
  * Client-supplied identity headers are always removed. For secured routes the
  * JWT is verified and its subject (the user ID) is forwarded in X-User-Id,
  * which the services trust as the caller's identity.
+ *
+ * Every forwarded request also carries X-Gateway-Token, a secret shared with the
+ * backend services. They reject /api/** requests without it, so a request that
+ * reaches a service directly (not through this gateway) cannot set its own
+ * X-User-Id and act as another user.
  */
 @Component
 public class AuthFilter extends AbstractGatewayFilterFactory<AuthFilter.Config> {
 
   public static final String USER_ID_HEADER = "X-User-Id";
   public static final String INTERNAL_TOKEN_HEADER = "X-Internal-Token";
+  public static final String GATEWAY_TOKEN_HEADER = "X-Gateway-Token";
 
   private final RouteValidator validator;
 
   private final JwtUtil jwtUtil;
 
-  public AuthFilter(RouteValidator validator, JwtUtil jwtUtil) {
+  private final String gatewayToken;
+
+  public AuthFilter(RouteValidator validator, JwtUtil jwtUtil, @Value("${gateway.token:}") String gatewayToken) {
     super(Config.class);
     this.validator = validator;
     this.jwtUtil = jwtUtil;
+    this.gatewayToken = gatewayToken;
   }
 
   @Override
@@ -40,6 +50,11 @@ public class AuthFilter extends AbstractGatewayFilterFactory<AuthFilter.Config> 
           .headers(headers -> {
             headers.remove(USER_ID_HEADER);
             headers.remove(INTERNAL_TOKEN_HEADER);
+            headers.remove(GATEWAY_TOKEN_HEADER);
+            // Without a configured token the services reject every request (fail closed).
+            if (!gatewayToken.isEmpty()) {
+              headers.set(GATEWAY_TOKEN_HEADER, gatewayToken);
+            }
           });
 
       if (validator.isSecured.test(exchange.getRequest())) {

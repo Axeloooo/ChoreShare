@@ -32,7 +32,9 @@ public class AuthFilterTest {
   private static final String TEST_SECRET = "dGVzdC1vbmx5LWtleS10ZXN0LW9ubHkta2V5LXRlc3Qtb25seQ==";
   private static final String OTHER_SECRET = "b3RoZXIta2V5LW90aGVyLWtleS1vdGhlci1rZXktb3RoZXIta2V5";
 
-  private final GatewayFilter filter = new AuthFilter(new RouteValidator(), new JwtUtil(TEST_SECRET))
+  private static final String GATEWAY_TOKEN = "test-gateway-token";
+
+  private final GatewayFilter filter = new AuthFilter(new RouteValidator(), new JwtUtil(TEST_SECRET), GATEWAY_TOKEN)
       .apply(new AuthFilter.Config());
 
   private static String token(String secret, String subject) {
@@ -84,6 +86,42 @@ public class AuthFilterTest {
         .build());
 
     assertNull(out.getHeaders().getFirst(AuthFilter.USER_ID_HEADER));
+  }
+
+  @Test
+  public void addsTheGatewayTokenOnSecuredAndOpenRoutes() {
+    ServerHttpRequest secured = forwarded(MockServerHttpRequest.get("/api/v1/task/household/h1")
+        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(TEST_SECRET, "user-123"))
+        .build());
+    ServerHttpRequest open = forwarded(MockServerHttpRequest.post("/api/v1/auth/login").build());
+
+    assertEquals(GATEWAY_TOKEN, secured.getHeaders().getFirst(AuthFilter.GATEWAY_TOKEN_HEADER));
+    assertEquals(GATEWAY_TOKEN, open.getHeaders().getFirst(AuthFilter.GATEWAY_TOKEN_HEADER));
+  }
+
+  @Test
+  public void replacesAClientSuppliedGatewayToken() {
+    ServerHttpRequest out = forwarded(MockServerHttpRequest.post("/api/v1/auth/login")
+        .header(AuthFilter.GATEWAY_TOKEN_HEADER, "guess")
+        .build());
+
+    assertEquals(1, out.getHeaders().get(AuthFilter.GATEWAY_TOKEN_HEADER).size());
+    assertEquals(GATEWAY_TOKEN, out.getHeaders().getFirst(AuthFilter.GATEWAY_TOKEN_HEADER));
+  }
+
+  @Test
+  public void sendsNoGatewayTokenWhenNoneIsConfigured() {
+    GatewayFilter unconfigured = new AuthFilter(new RouteValidator(), new JwtUtil(TEST_SECRET), "")
+        .apply(new AuthFilter.Config());
+    AtomicReference<ServerHttpRequest> seen = new AtomicReference<>();
+    unconfigured.filter(MockServerWebExchange.from(MockServerHttpRequest.post("/api/v1/auth/login")
+        .header(AuthFilter.GATEWAY_TOKEN_HEADER, "guess")
+        .build()), exchange -> {
+          seen.set(exchange.getRequest());
+          return Mono.empty();
+        }).block();
+
+    assertFalse(seen.get().getHeaders().containsKey(AuthFilter.GATEWAY_TOKEN_HEADER));
   }
 
   @Test
