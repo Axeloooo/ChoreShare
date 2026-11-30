@@ -10,6 +10,7 @@ The deployments read credentials from a Secret named `choreshare-secrets`, which
 kubectl create secret generic choreshare-secrets \
   --from-literal=JWT_SECRET="$(openssl rand -base64 48)" \
   --from-literal=INTERNAL_API_TOKEN="$(openssl rand -hex 32)" \
+  --from-literal=GATEWAY_API_TOKEN="$(openssl rand -hex 32)" \
   --from-literal=EUREKA_USERNAME=eureka \
   --from-literal=EUREKA_PASSWORD="$(openssl rand -hex 24)" \
   --from-literal=MAIL_USERNAME=choresync@gmail.com \
@@ -21,9 +22,17 @@ kubectl create secret generic choreshare-secrets \
 | --- | --- |
 | `JWT_SECRET` | api-gateway, auth-service (must be the same value; base64, >= 256 bits) |
 | `INTERNAL_API_TOKEN` | every backend service except api-gateway, config-service and registry-service (guards `/internal/**` service-to-service endpoints) |
+| `GATEWAY_API_TOKEN` | api-gateway and every backend service except config-service and registry-service. The gateway sends it with every request; services reject `/api/**` requests without it, so only the gateway can set `X-User-Id`. |
 | `EUREKA_USERNAME`, `EUREKA_PASSWORD` | registry-service (basic auth) and every Eureka client's `defaultZone`. Keep the password URL-safe (hex). |
 | `MAIL_USERNAME`, `MAIL_PASSWORD` | email-service |
 | `PGADMIN_DEFAULT_PASSWORD` | pgadmin |
+
+An existing cluster needs the new key added before rolling out, or the pods won't start:
+
+```bash
+kubectl patch secret choreshare-secrets \
+  -p "{\"stringData\":{\"GATEWAY_API_TOKEN\":\"$(openssl rand -hex 32)\"}}"
+```
 
 ## Internal-only tools
 

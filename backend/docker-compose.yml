@@ -5,19 +5,19 @@ services:
     container_name: zipkin
     image: openzipkin/zipkin
     ports:
-      - "9411:9411"
+      - "127.0.0.1:9411:9411"
 
   redis:
     container_name: redis
     image: redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
 
   postgres:
     container_name: postgres
     image: postgres
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     environment:
       POSTGRES_PASSWORD: root
     volumes:
@@ -31,7 +31,7 @@ services:
       PGADMIN_DEFAULT_EMAIL: pgadmin4@pgadmin.com
       PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:?see .env.example}
     ports:
-      - "5050:80"
+      - "127.0.0.1:5050:80"
     volumes:
       - pgadmin:/var/lib/pgadmin
 
@@ -39,7 +39,7 @@ services:
     container_name: registry-service
     build: ./registry-service
     ports:
-      - "8761:8761"
+      - "127.0.0.1:8761:8761"
     environment:
       EUREKA_USERNAME: ${EUREKA_USERNAME:?see .env.example}
       EUREKA_PASSWORD: ${EUREKA_PASSWORD:?see .env.example}
@@ -54,7 +54,7 @@ services:
     container_name: config-service
     build: ./config-service
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       REGISTRY_SERVICE_URI: http://${EUREKA_USERNAME:?see .env.example}:${EUREKA_PASSWORD:?see .env.example}@registry-service:8761/eureka
     healthcheck:
@@ -69,9 +69,12 @@ services:
   api-gateway:
     container_name: api-gateway
     build: ./api-gateway
+    # The only service published on all interfaces: clients reach the backend
+    # through the gateway. Everything else is bound to 127.0.0.1 for local debugging.
     ports:
       - "8888:8888"
     environment:
+      GATEWAY_API_TOKEN: ${GATEWAY_API_TOKEN:?see .env.example}
       JWT_SECRET: ${JWT_SECRET:?see .env.example}
       CONFIG_SERVICE_URI: http://config-service:8080
       REGISTRY_SERVICE_URI: http://${EUREKA_USERNAME:?see .env.example}:${EUREKA_PASSWORD:?see .env.example}@registry-service:8761/eureka
@@ -84,9 +87,10 @@ services:
     container_name: auth-service
     build: ./auth-service
     ports:
-      - "8087:8087"
+      - "127.0.0.1:8087:8087"
     environment:
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?see .env.example}
+      GATEWAY_API_TOKEN: ${GATEWAY_API_TOKEN:?see .env.example}
       JWT_SECRET: ${JWT_SECRET:?see .env.example}
       CONFIG_SERVICE_URI: http://config-service:8080
       REGISTRY_SERVICE_URI: http://${EUREKA_USERNAME:?see .env.example}:${EUREKA_PASSWORD:?see .env.example}@registry-service:8761/eureka
@@ -99,9 +103,10 @@ services:
     container_name: user-service
     build: ./user-service
     ports:
-      - "8086:8086"
+      - "127.0.0.1:8086:8086"
     environment:
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?see .env.example}
+      GATEWAY_API_TOKEN: ${GATEWAY_API_TOKEN:?see .env.example}
       CONFIG_SERVICE_URI: http://config-service:8080
       REGISTRY_SERVICE_URI: http://${EUREKA_USERNAME:?see .env.example}:${EUREKA_PASSWORD:?see .env.example}@registry-service:8761/eureka
       ZIPKIN_SERVICE_URI: http://zipkin:9411/api/v2/spans
@@ -114,9 +119,10 @@ services:
     container_name: announcement-service
     build: ./announcement-service
     ports:
-      - "8085:8085"
+      - "127.0.0.1:8085:8085"
     environment:
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?see .env.example}
+      GATEWAY_API_TOKEN: ${GATEWAY_API_TOKEN:?see .env.example}
       CONFIG_SERVICE_URI: http://config-service:8080
       REGISTRY_SERVICE_URI: http://${EUREKA_USERNAME:?see .env.example}:${EUREKA_PASSWORD:?see .env.example}@registry-service:8761/eureka
       ZIPKIN_SERVICE_URI: http://zipkin:9411/api/v2/spans
@@ -129,9 +135,10 @@ services:
     container_name: event-service
     build: ./event-service
     ports:
-      - "8083:8083"
+      - "127.0.0.1:8083:8083"
     environment:
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?see .env.example}
+      GATEWAY_API_TOKEN: ${GATEWAY_API_TOKEN:?see .env.example}
       CONFIG_SERVICE_URI: http://config-service:8080
       REGISTRY_SERVICE_URI: http://${EUREKA_USERNAME:?see .env.example}:${EUREKA_PASSWORD:?see .env.example}@registry-service:8761/eureka
       ZIPKIN_SERVICE_URI: http://zipkin:9411/api/v2/spans
@@ -144,9 +151,10 @@ services:
     container_name: household-service
     build: ./household-service
     ports:
-      - "8082:8082"
+      - "127.0.0.1:8082:8082"
     environment:
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?see .env.example}
+      GATEWAY_API_TOKEN: ${GATEWAY_API_TOKEN:?see .env.example}
       CONFIG_SERVICE_URI: http://config-service:8080
       REGISTRY_SERVICE_URI: http://${EUREKA_USERNAME:?see .env.example}:${EUREKA_PASSWORD:?see .env.example}@registry-service:8761/eureka
       ZIPKIN_SERVICE_URI: http://zipkin:9411/api/v2/spans
@@ -159,9 +167,10 @@ services:
     container_name: task-service
     build: ./task-service
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     environment:
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?see .env.example}
+      GATEWAY_API_TOKEN: ${GATEWAY_API_TOKEN:?see .env.example}
       CONFIG_SERVICE_URI: http://config-service:8080
       REGISTRY_SERVICE_URI: http://${EUREKA_USERNAME:?see .env.example}:${EUREKA_PASSWORD:?see .env.example}@registry-service:8761/eureka
       ZIPKIN_SERVICE_URI: http://zipkin:9411/api/v2/spans
@@ -174,9 +183,10 @@ services:
     container_name: userhousehold-service
     build: ./userhousehold-service
     ports:
-      - "8084:8084"
+      - "127.0.0.1:8084:8084"
     environment:
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?see .env.example}
+      GATEWAY_API_TOKEN: ${GATEWAY_API_TOKEN:?see .env.example}
       CONFIG_SERVICE_URI: http://config-service:8080
       REGISTRY_SERVICE_URI: http://${EUREKA_USERNAME:?see .env.example}:${EUREKA_PASSWORD:?see .env.example}@registry-service:8761/eureka
       ZIPKIN_SERVICE_URI: http://zipkin:9411/api/v2/spans
@@ -189,9 +199,10 @@ services:
     container_name: email-service
     build: ./email-service
     ports:
-      - "8088:8088"
+      - "127.0.0.1:8088:8088"
     environment:
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?see .env.example}
+      GATEWAY_API_TOKEN: ${GATEWAY_API_TOKEN:?see .env.example}
       MAIL_USERNAME: ${MAIL_USERNAME:-choresync@gmail.com}
       MAIL_PASSWORD: ${MAIL_PASSWORD:?see .env.example}
       CONFIG_SERVICE_URI: http://config-service:8080
