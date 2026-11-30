@@ -1,31 +1,47 @@
 package com.choresync.gateway.config;
 
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cloud.gateway.filter.GatewayFilter;
 import org.springframework.cloud.gateway.filter.factory.AbstractGatewayFilterFactory;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.stereotype.Component;
 
 import com.choresync.gateway.exception.AuthMissingTokenException;
 import com.choresync.gateway.exception.AuthUnauthorizedAccessException;
 import com.choresync.gateway.util.JwtUtil;
 
+/*
+ * Authenticates requests and tells the backend services who the caller is.
+ *
+ * Client-supplied identity headers are always removed. For secured routes the
+ * JWT is verified and its subject (the user ID) is forwarded in X-User-Id,
+ * which the services trust as the caller's identity.
+ */
 @Component
 public class AuthFilter extends AbstractGatewayFilterFactory<AuthFilter.Config> {
 
-  @Autowired
-  private RouteValidator validator;
+  public static final String USER_ID_HEADER = "X-User-Id";
+  public static final String INTERNAL_TOKEN_HEADER = "X-Internal-Token";
 
-  @Autowired
-  private JwtUtil jwtUtil;
+  private final RouteValidator validator;
 
-  public AuthFilter() {
+  private final JwtUtil jwtUtil;
+
+  public AuthFilter(RouteValidator validator, JwtUtil jwtUtil) {
     super(Config.class);
+    this.validator = validator;
+    this.jwtUtil = jwtUtil;
   }
 
   @Override
   public GatewayFilter apply(Config config) {
     return ((exchange, chain) -> {
+      ServerHttpRequest.Builder request = exchange.getRequest().mutate()
+          .headers(headers -> {
+            headers.remove(USER_ID_HEADER);
+            headers.remove(INTERNAL_TOKEN_HEADER);
+          });
+
       if (validator.isSecured.test(exchange.getRequest())) {
 
         if (!exchange
@@ -44,13 +60,22 @@ public class AuthFilter extends AbstractGatewayFilterFactory<AuthFilter.Config> 
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
           authHeader = authHeader.substring(7);
         }
+
+        String userId;
         try {
-          jwtUtil.validateToken(authHeader);
+          userId = jwtUtil.validateToken(authHeader);
         } catch (Exception e) {
           throw new AuthUnauthorizedAccessException("Unauthorized Access");
         }
+
+        if (userId == null || userId.isBlank()) {
+          throw new AuthUnauthorizedAccessException("Unauthorized Access");
+        }
+
+        request.header(USER_ID_HEADER, userId);
       }
-      return chain.filter(exchange);
+
+      return chain.filter(exchange.mutate().request(request.build()).build());
     });
   }
 

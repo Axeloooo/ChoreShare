@@ -2,14 +2,18 @@ package com.choresync.announcement.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
-import java.util.Collections;
+import java.util.Arrays;
 import java.util.Date;
-import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -18,337 +22,252 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.springframework.context.annotation.Description;
-import org.springframework.web.client.RestClientException;
-import org.springframework.web.client.RestTemplate;
 
 import com.choresync.announcement.entity.Announcement;
+import com.choresync.announcement.exception.AnnouncementForbiddenException;
 import com.choresync.announcement.exception.AnnouncementInternalCommunicationException;
 import com.choresync.announcement.exception.AnnouncementInvalidBodyException;
 import com.choresync.announcement.exception.AnnouncementInvalidParamException;
 import com.choresync.announcement.exception.AnnouncementNotFoundException;
-import com.choresync.announcement.external.exception.HouseholdNotFoundException;
-import com.choresync.announcement.external.exception.UserNotFoundException;
-import com.choresync.announcement.external.response.HouseholdResponse;
-import com.choresync.announcement.external.response.UserResponse;
 import com.choresync.announcement.model.AnnouncementRequest;
 import com.choresync.announcement.model.AnnouncementResponse;
 import com.choresync.announcement.repository.AnnouncementRepository;
+import com.choresync.announcement.security.MembershipChecker;
+import com.choresync.announcement.security.UserDirectory;
 
 public class AnnouncementServiceImplTest {
 
+  private static final String ME = "user1";
+  private static final String INTRUDER = "intruder";
+  private static final String HOUSEHOLD = "household1";
+
   @Mock
   private AnnouncementRepository announcementRepository;
+
+  @Mock
+  private MembershipChecker membershipChecker;
+
+  @Mock
+  private UserDirectory userDirectory;
 
   @InjectMocks
   private AnnouncementServiceImpl announcementService;
 
   private Announcement announcement;
-  private AnnouncementRequest invalidAnnouncementRequest;
   private AnnouncementRequest announcementRequest;
-  private AnnouncementResponse announcementResponse;
-  private UserResponse userResponse;
-  private HouseholdResponse householdResponse;
-
-  @Mock
-  private RestTemplate restTemplate;
 
   @BeforeEach
   public void setUp() {
     MockitoAnnotations.openMocks(this);
 
+    announcementRequest = AnnouncementRequest.builder()
+        .message("Rent is due")
+        .author("John")
+        .householdId(HOUSEHOLD)
+        .userId(ME)
+        .build();
+
     announcement = Announcement.builder()
-        .id("1")
-        .message("Test Announcement")
-        .userId("user1")
-        .householdId("house 1")
-        .author(null)
+        .id("a1")
+        .message("Rent is due")
+        .author("John")
+        .householdId(HOUSEHOLD)
+        .userId(ME)
         .createdAt(new Date())
         .updatedAt(new Date())
         .build();
 
-    invalidAnnouncementRequest = AnnouncementRequest
-        .builder()
-        .build();
-
-    announcementRequest = AnnouncementRequest
-        .builder()
-        .message("Test Announcement")
-        .author(null)
-        .userId("user1")
-        .householdId("house 1")
-        .build();
-
-    announcementResponse = AnnouncementResponse.builder()
-        .id("1")
-        .message("Test Announcement")
-        .userId("user1")
-        .householdId("house 1")
-        .author(null)
-        .createdAt(new Date())
-        .updatedAt(new Date())
-        .build();
-
-    userResponse = UserResponse
-        .builder()
-        .id("user1")
-        .firstName("John")
-        .lastName("Doe")
-        .username("johndoe")
-        .email("axel@gmail.com")
-        .phone("1234567890")
-        .missedChores(0)
-        .streak(0)
-        .createdAt(new Date())
-        .updatedAt(new Date())
-        .build();
-
-    householdResponse = HouseholdResponse
-        .builder()
-        .id("household1")
-        .name("Household 1")
-        .createdAt(new Date())
-        .updatedAt(new Date())
-        .build();
+    doThrow(new AnnouncementForbiddenException("not a member")).when(membershipChecker)
+        .requireMember(INTRUDER, HOUSEHOLD);
+    when(userDirectory.usernameOf(ME)).thenReturn("johndoe");
+    when(announcementRepository.save(any(Announcement.class))).thenAnswer(invocation -> invocation.getArgument(0));
   }
 
-  @Description("POST /api/v1/announcement - Test create announcement with invalid body")
+  @Description("Create announcement with invalid body")
   @Test
   public void testCreateAnnouncementWithInvalidBody() {
     assertThrows(AnnouncementInvalidBodyException.class,
-        () -> announcementService.createAnnouncement(invalidAnnouncementRequest));
+        () -> announcementService.createAnnouncement(ME, new AnnouncementRequest()));
   }
 
-  @Description("POST /api/v1/announcement - Test create announcement with household not found")
-  @Test
-  public void testCreateAnnouncementWithHouseholdNotFound() {
-    when(restTemplate.getForObject("http://household-service/api/v1/household/" + announcementRequest.getHouseholdId(),
-        HouseholdResponse.class)).thenReturn(null);
-
-    assertThrows(HouseholdNotFoundException.class, () -> announcementService.createAnnouncement(announcementRequest));
-  }
-
-  @Description("POST /api/v1/announcement - Test create announcement with user not found")
-  @Test
-  public void testCreateAnnouncementWithUserNotFound() {
-    when(restTemplate.getForObject("http://household-service/api/v1/household/" + announcementRequest.getHouseholdId(),
-        HouseholdResponse.class)).thenReturn(new HouseholdResponse());
-    when(restTemplate.getForObject("http://user-service/api/v1/user/" + announcementRequest.getUserId(),
-        UserResponse.class)).thenReturn(null);
-
-    assertThrows(UserNotFoundException.class, () -> announcementService.createAnnouncement(announcementRequest));
-  }
-
-  @Description("POST /api/v1/announcement - Test create announcement with internal communication exception")
-  @Test
-  public void testCreateAnnouncementWithInternalCommunicationException() {
-    when(restTemplate.getForObject("http://household-service/api/v1/household/" + announcementRequest.getHouseholdId(),
-        HouseholdResponse.class)).thenThrow(new RestClientException("Internal error"));
-
-    assertThrows(AnnouncementInternalCommunicationException.class,
-        () -> announcementService.createAnnouncement(announcementRequest));
-  }
-
-  @Description("POST /api/v1/announcement - Test create announcement success")
+  @Description("Create announcement success")
   @Test
   public void testCreateAnnouncementSuccess() {
-    when(restTemplate.getForObject("http://household-service/api/v1/household/" + announcementRequest.getHouseholdId(),
-        HouseholdResponse.class)).thenReturn(new HouseholdResponse());
-    when(restTemplate.getForObject("http://user-service/api/v1/user/" + announcementRequest.getUserId(),
-        UserResponse.class)).thenReturn(new UserResponse());
-    when(announcementRepository.save(any(Announcement.class))).thenReturn(announcement);
-
-    AnnouncementResponse response = announcementService.createAnnouncement(announcementRequest);
+    AnnouncementResponse response = announcementService.createAnnouncement(ME, announcementRequest);
 
     assertNotNull(response);
-    assertEquals(announcementResponse.getId(), response.getId());
-
-    verify(restTemplate, times(1)).getForObject(
-        "http://household-service/api/v1/household/" + announcementRequest.getHouseholdId(),
-        HouseholdResponse.class);
-    verify(restTemplate, times(1)).getForObject("http://user-service/api/v1/user/" + announcementRequest.getUserId(),
-        UserResponse.class);
-    verify(announcementRepository, times(1)).save(any(Announcement.class));
+    assertEquals("Rent is due", response.getMessage());
+    assertEquals(ME, response.getUserId());
+    verify(membershipChecker).requireMember(ME, HOUSEHOLD);
   }
 
-  @Description("GET /api/v1/announcement/{id} - Test get announcement by id with invalid param")
+  @Description("Cannot post as another user")
+  @Test
+  public void testCreateAnnouncementAsAnotherUser() {
+    announcementRequest.setUserId("someoneElse");
+
+    assertThrows(AnnouncementForbiddenException.class,
+        () -> announcementService.createAnnouncement(ME, announcementRequest));
+    verify(announcementRepository, never()).save(any());
+  }
+
+  @Description("Cannot post in someone else's household")
+  @Test
+  public void testCreateAnnouncementInForeignHousehold() {
+    announcementRequest.setUserId(INTRUDER);
+
+    assertThrows(AnnouncementForbiddenException.class,
+        () -> announcementService.createAnnouncement(INTRUDER, announcementRequest));
+    verify(announcementRepository, never()).save(any());
+  }
+
+  @Description("Create announcement when the membership check fails to connect")
+  @Test
+  public void testCreateAnnouncementWithInternalCommunicationException() {
+    doThrow(new AnnouncementInternalCommunicationException("down")).when(membershipChecker)
+        .requireMember(ME, HOUSEHOLD);
+
+    assertThrows(AnnouncementInternalCommunicationException.class,
+        () -> announcementService.createAnnouncement(ME, announcementRequest));
+  }
+
+  @Description("Get announcement by id with invalid param")
   @Test
   public void testGetAnnouncementByIdWithInvalidParam() {
-    assertThrows(AnnouncementInvalidParamException.class, () -> announcementService.getAnnouncementById(null));
+    assertThrows(AnnouncementInvalidParamException.class, () -> announcementService.getAnnouncementById(ME, null));
   }
 
-  @Description("GET /api/v1/announcement/{id} - Test get announcement by id with announcement not found")
+  @Description("Get announcement by id not found")
   @Test
-  public void testGetAnnouncementByIdWithAnnouncementNotFound() {
+  public void testGetAnnouncementByIdNotFound() {
     when(announcementRepository.findById(anyString())).thenReturn(Optional.empty());
 
-    assertThrows(AnnouncementNotFoundException.class, () -> announcementService.getAnnouncementById("1"));
+    assertThrows(AnnouncementNotFoundException.class, () -> announcementService.getAnnouncementById(ME, "a1"));
   }
 
-  @Description("GET /api/v1/announcement/{id} - Test get announcement by id success")
+  @Description("Get announcement by id success")
   @Test
   public void testGetAnnouncementByIdSuccess() {
-    when(announcementRepository.findById(anyString())).thenReturn(Optional.of(announcement));
-    AnnouncementResponse response = announcementService.getAnnouncementById("1");
-    assertNotNull(response);
-    assertEquals(announcementResponse.getId(), response.getId());
+    when(announcementRepository.findById("a1")).thenReturn(Optional.of(announcement));
 
-    verify(announcementRepository, times(1)).findById("1");
+    assertEquals("a1", announcementService.getAnnouncementById(ME, "a1").getId());
   }
 
-  @Description("GET /api/v1/announcement/household/{householdId} - Test get all announcements by household id with invalid param")
+  @Description("Cannot read an announcement from someone else's household")
   @Test
-  public void testGetAllAnnouncementsByHouseholdIdWithInvalidParam() {
-    assertThrows(AnnouncementInvalidParamException.class,
-        () -> announcementService.getAllAnnouncementsByHouseholdId(null));
+  public void testGetAnnouncementByIdAsNonMember() {
+    when(announcementRepository.findById("a1")).thenReturn(Optional.of(announcement));
+
+    assertThrows(AnnouncementForbiddenException.class, () -> announcementService.getAnnouncementById(INTRUDER, "a1"));
   }
 
-  @Description("GET /api/v1/announcement/household/{householdId} - Test get all announcements by household id with household not found")
-  @Test
-  public void testGetAllAnnouncementsByHouseholdIdWithHouseholdNotFound() {
-    when(restTemplate.getForObject("http://household-service/api/v1/household/" + householdResponse.getId(),
-        HouseholdResponse.class)).thenReturn(null);
-
-    assertThrows(HouseholdNotFoundException.class,
-        () -> announcementService.getAllAnnouncementsByHouseholdId(householdResponse.getId()));
-  }
-
-  @Description("GET /api/v1/announcement/household/{householdId} - Test get all announcements by household id with internal communication exception")
-  @Test
-  public void testGetAllAnnouncementsByHouseholdIdWithInternalCommunicationException() {
-    when(restTemplate.getForObject("http://household-service/api/v1/household/" + householdResponse.getId(),
-        HouseholdResponse.class)).thenThrow(new RestClientException("Internal error"));
-    assertThrows(AnnouncementInternalCommunicationException.class,
-        () -> announcementService.getAllAnnouncementsByHouseholdId(householdResponse.getId()));
-  }
-
-  @Description("GET /api/v1/announcement/household/{householdId} - Test get all announcements by household id success")
+  @Description("Get household announcements success")
   @Test
   public void testGetAllAnnouncementsByHouseholdIdSuccess() {
-    List<Announcement> announcements = Collections.singletonList(announcement);
+    when(announcementRepository.findByHouseholdId(HOUSEHOLD)).thenReturn(Arrays.asList(announcement));
 
-    when(restTemplate.getForObject("http://household-service/api/v1/household/" + householdResponse.getId(),
-        HouseholdResponse.class)).thenReturn(householdResponse);
-    when(announcementRepository.findByHouseholdId(householdResponse.getId())).thenReturn(announcements);
-
-    List<AnnouncementResponse> responses = announcementService
-        .getAllAnnouncementsByHouseholdId(householdResponse.getId());
-
-    assertNotNull(responses);
-    assertEquals(1, responses.size());
-    assertEquals(announcementResponse, responses.get(0));
-
-    verify(restTemplate, times(1)).getForObject(
-        "http://household-service/api/v1/household/" + householdResponse.getId(),
-        HouseholdResponse.class);
-    verify(announcementRepository, times(1)).findByHouseholdId(householdResponse.getId());
+    assertEquals(1, announcementService.getAllAnnouncementsByHouseholdId(ME, HOUSEHOLD).size());
   }
 
-  @Description("PUT /api/v1/announcement/{id} - Test edit announcement with invalid param")
+  @Description("Cannot list another household's announcements")
   @Test
-  public void testEditAnnouncementWithInvalidParam() {
-    assertThrows(AnnouncementInvalidParamException.class,
-        () -> announcementService.editAnnouncement(null, announcementRequest));
+  public void testGetAllAnnouncementsByHouseholdIdAsNonMember() {
+    assertThrows(AnnouncementForbiddenException.class,
+        () -> announcementService.getAllAnnouncementsByHouseholdId(INTRUDER, HOUSEHOLD));
+    verify(announcementRepository, never()).findByHouseholdId(anyString());
   }
 
-  @Description("PUT /api/v1/announcement/{id} - Test edit announcement with invalid body")
+  @Description("Get your own announcements")
+  @Test
+  public void testGetAllAnnouncementsByUserIdSuccess() {
+    when(announcementRepository.findByUserId(ME)).thenReturn(Arrays.asList(announcement));
+
+    assertEquals(1, announcementService.getAllAnnouncementsByUserId(ME, ME).size());
+  }
+
+  @Description("Cannot list another user's announcements")
+  @Test
+  public void testGetAllAnnouncementsByUserIdForAnotherUser() {
+    assertThrows(AnnouncementForbiddenException.class,
+        () -> announcementService.getAllAnnouncementsByUserId(INTRUDER, ME));
+  }
+
+  @Description("Edit your own announcement")
+  @Test
+  public void testEditAnnouncementSuccess() {
+    when(announcementRepository.findById("a1")).thenReturn(Optional.of(announcement));
+    announcementRequest.setMessage("Rent is due Friday");
+
+    assertEquals("Rent is due Friday", announcementService.editAnnouncement(ME, "a1", announcementRequest).getMessage());
+  }
+
+  @Description("Cannot edit someone else's announcement")
+  @Test
+  public void testEditAnnouncementOfAnotherUser() {
+    when(announcementRepository.findById("a1")).thenReturn(Optional.of(announcement));
+
+    assertThrows(AnnouncementForbiddenException.class,
+        () -> announcementService.editAnnouncement(INTRUDER, "a1", announcementRequest));
+    verify(announcementRepository, never()).save(any());
+  }
+
+  @Description("Edit announcement with invalid body")
   @Test
   public void testEditAnnouncementWithInvalidBody() {
     assertThrows(AnnouncementInvalidBodyException.class,
-        () -> announcementService.editAnnouncement("1", invalidAnnouncementRequest));
+        () -> announcementService.editAnnouncement(ME, "a1", new AnnouncementRequest()));
   }
 
-  @Description("PUT /api/v1/announcement/{id} - Test edit announcement with announcement not found")
-  @Test
-  public void testEditAnnouncementWithAnnouncementNotFound() {
-    when(announcementRepository.findById(anyString())).thenReturn(Optional.empty());
-
-    assertThrows(AnnouncementNotFoundException.class,
-        () -> announcementService.editAnnouncement("1", announcementRequest));
-  }
-
-  @Description("PUT /api/v1/announcement/{id} - Test edit announcement success")
-  @Test
-  public void testEditAnnouncementSuccess() {
-    when(announcementRepository.findById(anyString())).thenReturn(Optional.of(announcement));
-    when(announcementRepository.save(any(Announcement.class))).thenReturn(announcement);
-
-    AnnouncementResponse response = announcementService.editAnnouncement("1", announcementRequest);
-
-    assertNotNull(response);
-    assertEquals(announcementResponse.getId(), response.getId());
-
-    verify(announcementRepository, times(1)).findById("1");
-    verify(announcementRepository, times(1)).save(any(Announcement.class));
-  }
-
-  @Description("DELETE /api/v1/announcement/{id} - Test delete announcement with invalid param")
-  @Test
-  public void testDeleteAnnouncementWithInvalidParam() {
-    assertThrows(AnnouncementInvalidParamException.class, () -> announcementService.deleteAnnouncement(null));
-  }
-
-  @Description("DELETE /api/v1/announcement/{id} - Test delete announcement with announcement not found")
-  @Test
-  public void testDeleteAnnouncementWithAnnouncementNotFound() {
-    when(announcementRepository.existsById(anyString())).thenReturn(false);
-
-    assertThrows(AnnouncementNotFoundException.class, () -> announcementService.deleteAnnouncement("1"));
-  }
-
-  @Description("DELETE /api/v1/announcement/{id} - Test delete announcement success")
+  @Description("Delete your own announcement")
   @Test
   public void testDeleteAnnouncementSuccess() {
-    when(announcementRepository.existsById(anyString())).thenReturn(true);
+    when(announcementRepository.findById("a1")).thenReturn(Optional.of(announcement));
 
-    doNothing().when(announcementRepository).deleteById(anyString());
-    announcementService.deleteAnnouncement("1");
+    announcementService.deleteAnnouncement(ME, "a1");
 
-    verify(announcementRepository, times(1)).deleteById("1");
+    verify(announcementRepository, times(1)).deleteById("a1");
   }
 
-  @Description("GET /api/v1/announcement/user/{userId} - Test get all announcements by user id with invalid param")
+  @Description("Cannot delete someone else's announcement")
   @Test
-  public void testGetAllAnnouncementsByUserIdWithInvalidParam() {
-    assertThrows(AnnouncementInvalidParamException.class, () -> announcementService.getAllAnnouncementsByUserId(null));
+  public void testDeleteAnnouncementOfAnotherUser() {
+    when(announcementRepository.findById("a1")).thenReturn(Optional.of(announcement));
+
+    assertThrows(AnnouncementForbiddenException.class, () -> announcementService.deleteAnnouncement(INTRUDER, "a1"));
+    verify(announcementRepository, never()).deleteById(anyString());
   }
 
-  @Description("GET /api/v1/announcement/user/{userId} - Test get all announcements by user id with user not found")
+  @Description("Delete announcement not found")
   @Test
-  public void testGetAllAnnouncementsByUserIdWithUserNotFound() {
-    when(restTemplate.getForObject("http://user-service/api/v1/user/" + userResponse.getId(), UserResponse.class))
-        .thenReturn(null);
+  public void testDeleteAnnouncementNotFound() {
+    when(announcementRepository.findById(anyString())).thenReturn(Optional.empty());
 
-    assertThrows(UserNotFoundException.class,
-        () -> announcementService.getAllAnnouncementsByUserId(userResponse.getId()));
+    assertThrows(AnnouncementNotFoundException.class, () -> announcementService.deleteAnnouncement(ME, "a1"));
   }
 
-  @Description("GET /api/v1/announcement/user/{userId} - Test get all announcements by user id with internal communication exception")
+  @Description("A non-blank author becomes the caller's own username")
   @Test
-  public void testGetAllAnnouncementsByUserIdWithInternalCommunicationException() {
-    when(restTemplate.getForObject("http://user-service/api/v1/user/" + userResponse.getId(), UserResponse.class))
-        .thenThrow(new RestClientException("Internal error"));
+  public void testCreateAnnouncementIgnoresSpoofedAuthor() {
+    announcementRequest.setAuthor("The Landlord");
 
-    assertThrows(AnnouncementInternalCommunicationException.class,
-        () -> announcementService.getAllAnnouncementsByUserId(userResponse.getId()));
+    assertEquals("johndoe", announcementService.createAnnouncement(ME, announcementRequest).getAuthor());
   }
 
-  @Description("GET /api/v1/announcement/user/{userId} - Test get all announcements by user id success")
+  @Description("A blank author keeps the announcement anonymous")
   @Test
-  public void testGetAllAnnouncementsByUserIdSuccess() {
-    List<Announcement> announcements = Collections.singletonList(announcement);
+  public void testCreateAnnouncementAnonymously() {
+    announcementRequest.setAuthor(null);
 
-    when(restTemplate.getForObject("http://user-service/api/v1/user/" + userResponse.getId(), UserResponse.class))
-        .thenReturn(userResponse);
-    when(announcementRepository.findByUserId(userResponse.getId())).thenReturn(announcements);
+    assertNull(announcementService.createAnnouncement(ME, announcementRequest).getAuthor());
+    verify(userDirectory, never()).usernameOf(anyString());
+  }
 
-    List<AnnouncementResponse> responses = announcementService.getAllAnnouncementsByUserId(userResponse.getId());
+  @Description("Editing cannot put someone else's name on an announcement")
+  @Test
+  public void testEditAnnouncementIgnoresSpoofedAuthor() {
+    when(announcementRepository.findById("a1")).thenReturn(Optional.of(announcement));
+    announcementRequest.setAuthor("someone-else");
 
-    assertNotNull(responses);
-    assertEquals(1, responses.size());
-    assertEquals(announcementResponse, responses.get(0));
-
-    verify(restTemplate, times(1)).getForObject("http://user-service/api/v1/user/" + userResponse.getId(),
-        UserResponse.class);
-    verify(announcementRepository, times(1)).findByUserId(userResponse.getId());
+    assertEquals("johndoe", announcementService.editAnnouncement(ME, "a1", announcementRequest).getAuthor());
   }
 }

@@ -1,6 +1,10 @@
 server:
   port: 8088
 
+internal:
+  # Shared secret for /internal/** service-to-service endpoints.
+  token: ${INTERNAL_API_TOKEN:}
+
 spring:
   application:
     name: email-service

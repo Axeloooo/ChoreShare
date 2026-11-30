@@ -7,6 +7,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
+import com.choresync.auth.external.UserServiceUris;
+
 import com.choresync.auth.exception.AuthInternalCommunicationException;
 import com.choresync.auth.external.exception.UserNotFoundException;
 import com.choresync.auth.external.response.UserAuthResponse;
@@ -43,7 +45,7 @@ public class CustomUserDetailsService implements UserDetailsService {
   public UserDetails loadUserByUsername(String username) {
     try {
       UserAuthResponse userResponse = restTemplate.getForObject(
-          "http://user-service/api/v1/user/username/" + username,
+          UserServiceUris.byUsername(username),
           UserAuthResponse.class);
 
       if (userResponse == null) {

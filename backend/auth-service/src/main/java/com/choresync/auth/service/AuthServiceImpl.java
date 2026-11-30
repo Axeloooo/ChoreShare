@@ -6,6 +6,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
+import com.choresync.auth.external.UserServiceUris;
+
 import com.choresync.auth.exception.AuthInternalCommunicationException;
 import com.choresync.auth.exception.AuthInvalidParamException;
 import com.choresync.auth.exception.AuthRequestBodyException;
@@ -91,7 +93,7 @@ public class AuthServiceImpl implements AuthService {
 
     try {
       UserAuthResponse userResponse = restTemplate.postForObject(
-          "http://user-service/api/v1/user",
+          UserServiceUris.CREATE_USER,
           userRequest,
           UserAuthResponse.class);
 
@@ -130,7 +132,7 @@ public class AuthServiceImpl implements AuthService {
 
     try {
       userResponse = restTemplate.getForObject(
-          "http://user-service/api/v1/user/username/" + authRequest.getUsername(),
+          UserServiceUris.byUsername(authRequest.getUsername()),
           UserAuthResponse.class);
 
       if (userResponse == null) {

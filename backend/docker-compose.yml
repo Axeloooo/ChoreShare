@@ -86,6 +86,7 @@ services:
     ports:
       - "8087:8087"
     environment:
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?see .env.example}
       JWT_SECRET: ${JWT_SECRET:?see .env.example}
       CONFIG_SERVICE_URI: http://config-service:8080
       REGISTRY_SERVICE_URI: http://${EUREKA_USERNAME:?see .env.example}:${EUREKA_PASSWORD:?see .env.example}@registry-service:8761/eureka
@@ -100,6 +101,7 @@ services:
     ports:
       - "8086:8086"
     environment:
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?see .env.example}
       CONFIG_SERVICE_URI: http://config-service:8080
       REGISTRY_SERVICE_URI: http://${EUREKA_USERNAME:?see .env.example}:${EUREKA_PASSWORD:?see .env.example}@registry-service:8761/eureka
       ZIPKIN_SERVICE_URI: http://zipkin:9411/api/v2/spans
@@ -114,6 +116,7 @@ services:
     ports:
       - "8085:8085"
     environment:
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?see .env.example}
       CONFIG_SERVICE_URI: http://config-service:8080
       REGISTRY_SERVICE_URI: http://${EUREKA_USERNAME:?see .env.example}:${EUREKA_PASSWORD:?see .env.example}@registry-service:8761/eureka
       ZIPKIN_SERVICE_URI: http://zipkin:9411/api/v2/spans
@@ -128,6 +131,7 @@ services:
     ports:
       - "8083:8083"
     environment:
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?see .env.example}
       CONFIG_SERVICE_URI: http://config-service:8080
       REGISTRY_SERVICE_URI: http://${EUREKA_USERNAME:?see .env.example}:${EUREKA_PASSWORD:?see .env.example}@registry-service:8761/eureka
       ZIPKIN_SERVICE_URI: http://zipkin:9411/api/v2/spans
@@ -142,6 +146,7 @@ services:
     ports:
       - "8082:8082"
     environment:
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?see .env.example}
       CONFIG_SERVICE_URI: http://config-service:8080
       REGISTRY_SERVICE_URI: http://${EUREKA_USERNAME:?see .env.example}:${EUREKA_PASSWORD:?see .env.example}@registry-service:8761/eureka
       ZIPKIN_SERVICE_URI: http://zipkin:9411/api/v2/spans
@@ -156,6 +161,7 @@ services:
     ports:
       - "8081:8081"
     environment:
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?see .env.example}
       CONFIG_SERVICE_URI: http://config-service:8080
       REGISTRY_SERVICE_URI: http://${EUREKA_USERNAME:?see .env.example}:${EUREKA_PASSWORD:?see .env.example}@registry-service:8761/eureka
       ZIPKIN_SERVICE_URI: http://zipkin:9411/api/v2/spans
@@ -170,6 +176,7 @@ services:
     ports:
       - "8084:8084"
     environment:
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?see .env.example}
       CONFIG_SERVICE_URI: http://config-service:8080
       REGISTRY_SERVICE_URI: http://${EUREKA_USERNAME:?see .env.example}:${EUREKA_PASSWORD:?see .env.example}@registry-service:8761/eureka
       ZIPKIN_SERVICE_URI: http://zipkin:9411/api/v2/spans
@@ -184,6 +191,7 @@ services:
     ports:
       - "8088:8088"
     environment:
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?see .env.example}
       MAIL_USERNAME: ${MAIL_USERNAME:-choresync@gmail.com}
       MAIL_PASSWORD: ${MAIL_PASSWORD:?see .env.example}
       CONFIG_SERVICE_URI: http://config-service:8080

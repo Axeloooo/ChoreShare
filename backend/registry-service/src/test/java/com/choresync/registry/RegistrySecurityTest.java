@@ -46,4 +46,10 @@ class RegistrySecurityTest {
     assertEquals(HttpStatus.OK,
         rest.withBasicAuth("test-user", "test-pass").getForEntity("/eureka/apps", String.class).getStatusCode());
   }
+
+  @Test
+  void registryApiRejectsWrongPassword() {
+    assertEquals(HttpStatus.UNAUTHORIZED,
+        rest.withBasicAuth("test-user", "wrong").getForEntity("/eureka/apps", String.class).getStatusCode());
+  }
 }

@@ -53,4 +53,14 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
             .build(),
         HttpStatus.CONFLICT);
   }
+
+  @ExceptionHandler(UserForbiddenException.class)
+  public ResponseEntity<ErrorResponse> handleUserForbiddenException(UserForbiddenException exception) {
+    return new ResponseEntity<>(
+        ErrorResponse
+            .builder()
+            .message(exception.getMessage())
+            .build(),
+        HttpStatus.FORBIDDEN);
+  }
 }

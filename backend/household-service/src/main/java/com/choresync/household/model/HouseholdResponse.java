@@ -16,6 +16,8 @@ public class HouseholdResponse {
 
   private String name;
 
+  private String inviteCode;
+
   private Date createdAt;
 
   private Date updatedAt;

@@ -12,4 +12,6 @@ public interface UserhouseholdRepository extends JpaRepository<Userhousehold, St
   List<Userhousehold> findAllByUserId(String userId);
 
   List<Userhousehold> findAllByHouseholdId(String householdId);
+
+  boolean existsByUserIdAndHouseholdId(String userId, String householdId);
 }

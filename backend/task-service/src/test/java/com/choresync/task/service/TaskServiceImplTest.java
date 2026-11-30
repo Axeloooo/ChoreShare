@@ -1,9 +1,13 @@
 package com.choresync.task.service;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -20,7 +24,6 @@ import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.springframework.context.annotation.Description;
 import org.springframework.web.client.RestClientException;
-import org.springframework.web.client.RestTemplate;
 
 import com.choresync.task.entity.Frequency;
 import com.choresync.task.entity.Status;
@@ -31,537 +34,346 @@ import com.choresync.task.exception.TaskInvalidBodyException;
 import com.choresync.task.exception.TaskInvalidParamException;
 import com.choresync.task.exception.TaskNotFoundException;
 import com.choresync.task.exception.TaskUnforbiddenActionException;
-import com.choresync.task.external.exception.HouseholdNotFoundException;
-import com.choresync.task.external.exception.UserNotFoundException;
-import com.choresync.task.external.response.HouseholdResponse;
-import com.choresync.task.external.response.UserResponse;
 import com.choresync.task.model.TaskEditMetadataRequest;
 import com.choresync.task.model.TaskEditStatusRequest;
 import com.choresync.task.model.TaskRequest;
 import com.choresync.task.model.TaskResponse;
 import com.choresync.task.repository.TaskRepository;
+import com.choresync.task.security.MembershipChecker;
 
 public class TaskServiceImplTest {
 
-  @Mock
-  private RestTemplate restTemplate;
+  private static final String ME = "user1";
+  private static final String INTRUDER = "intruder";
+  private static final String HOUSEHOLD = "household1";
 
   @Mock
   private TaskRepository taskRepository;
+
+  @Mock
+  private MembershipChecker membershipChecker;
 
   @InjectMocks
   private TaskServiceImpl taskService;
 
   private Task task;
   private TaskRequest taskRequest;
-  private TaskResponse taskResponse;
-  private TaskRequest taskInvalidRequest;
-  private UserResponse userResponse;
-  private HouseholdResponse householdResponse;
+  private TaskEditMetadataRequest editRequest;
 
   @BeforeEach
   public void setUp() {
     MockitoAnnotations.openMocks(this);
 
-    taskInvalidRequest = TaskRequest
-        .builder()
-        .build();
-
-    taskRequest = TaskRequest
-        .builder()
+    taskRequest = TaskRequest.builder()
         .title("Test Task")
         .description("This is a test task")
         .status("PENDING")
         .frequency("EVERYDAY")
         .tag("GENERAL")
-        .userId("user1")
-        .householdId("household1")
+        .userId(ME)
+        .householdId(HOUSEHOLD)
         .build();
 
     task = Task.builder()
-        .id("1")
-        .title(taskRequest.getTitle())
-        .description(taskRequest.getDescription())
-        .status(Status.valueOf(taskRequest.getStatus()))
-        .frequency(Frequency.valueOf(taskRequest.getFrequency()))
-        .tag(Tag.valueOf(taskRequest.getTag()))
+        .id("task1")
+        .title("Test Task")
+        .description("This is a test task")
+        .status(Status.PENDING)
+        .frequency(Frequency.EVERYDAY)
+        .tag(Tag.GENERAL)
         .userId(null)
-        .householdId("household1")
+        .householdId(HOUSEHOLD)
         .createdAt(new Date())
         .updatedAt(new Date())
         .build();
 
-    taskResponse = TaskResponse.builder()
-        .id(task.getId())
-        .title(task.getTitle())
-        .description(task.getDescription())
-        .status(task.getStatus().name())
-        .frequency(task.getFrequency().name())
-        .tag(task.getTag().name())
-        .userId(task.getUserId())
-        .householdId(task.getHouseholdId())
-        .createdAt(task.getCreatedAt())
-        .updatedAt(task.getUpdatedAt())
-        .build();
-
-    userResponse = UserResponse
-        .builder()
-        .id("user1")
-        .firstName("John")
-        .lastName("Doe")
-        .username("johndoe")
-        .email("axel@gmail.com")
-        .phone("1234567890")
-        .missedChores(0)
-        .streak(0)
-        .createdAt(new Date())
-        .updatedAt(new Date())
-        .build();
-
-    householdResponse = HouseholdResponse
-        .builder()
-        .id("household1")
-        .name("Household 1")
-        .createdAt(new Date())
-        .updatedAt(new Date())
-        .build();
-  }
-
-  @Description("POST /api/v1/task - Test create task with invalid body")
-  @Test
-  public void testCreateTaskWithInvalidBody() {
-    assertThrows(TaskInvalidBodyException.class, () -> taskService.createTask(taskInvalidRequest));
-  }
-
-  @Description("POST /api/v1/task - Test create task with household not found")
-  @Test
-  public void testCreateTaskWithHouseholdNotFound() {
-    when(restTemplate.getForObject("http://user-service/api/v1/user/" + taskRequest.getUserId(), UserResponse.class))
-        .thenReturn(userResponse);
-    when(restTemplate.getForObject("http://household-service/api/v1/household/" + taskRequest.getHouseholdId(),
-        HouseholdResponse.class))
-        .thenReturn(null);
-
-    assertThrows(HouseholdNotFoundException.class, () -> taskService.createTask(taskRequest));
-  }
-
-  @Description("POST /api/v1/task - Test create task with user not found")
-  @Test
-  public void testCreateTaskWithUserNotFound() {
-    when(restTemplate.getForObject("http://household-service/api/v1/household/" + taskRequest.getHouseholdId(),
-        HouseholdResponse.class))
-        .thenReturn(householdResponse);
-    when(restTemplate.getForObject("http://user-service/api/v1/user/" + taskRequest.getUserId(), UserResponse.class))
-        .thenReturn(null);
-
-    assertThrows(UserNotFoundException.class, () -> taskService.createTask(taskRequest));
-  }
-
-  @Description("POST /api/v1/task - Test create task with internal communication exception in household service")
-  @Test
-  public void testCreateTaskWithInternalCommunicationException() {
-    when(restTemplate.getForObject("http://household-service/api/v1/household/" + taskRequest.getHouseholdId(),
-        HouseholdResponse.class))
-        .thenThrow(new RestClientException("Internal error"));
-    when(restTemplate.getForObject("http://user-service/api/v1/user/" + taskRequest.getUserId(), UserResponse.class))
-        .thenReturn(userResponse);
-
-    assertThrows(TaskInternalCommunicationException.class, () -> taskService.createTask(taskRequest));
-  }
-
-  @Description("POST /api/v1/task - Test create task with internal communication exception in user service")
-  @Test
-  public void testCreateTaskWithInternalCommunicationExceptionInUserService() {
-    when(restTemplate.getForObject("http://household-service/api/v1/household/" + taskRequest.getHouseholdId(),
-        HouseholdResponse.class))
-        .thenReturn(householdResponse);
-    when(restTemplate.getForObject("http://user-service/api/v1/user/" + taskRequest.getUserId(), UserResponse.class))
-        .thenThrow(new RestClientException("Internal error"));
-
-    assertThrows(TaskInternalCommunicationException.class, () -> taskService.createTask(taskRequest));
-  }
-
-  @Description("POST /api/v1/task - Test create task")
-  @Test
-  public void testCreateTask() {
-    when(restTemplate.getForObject("http://user-service/api/v1/user/" + taskRequest.getUserId(), UserResponse.class))
-        .thenReturn(userResponse);
-
-    when(restTemplate.getForObject("http://household-service/api/v1/household/" + taskRequest.getHouseholdId(),
-        HouseholdResponse.class))
-        .thenReturn(householdResponse);
-
-    when(taskRepository.save(any(Task.class)))
-        .thenReturn(task);
-
-    TaskResponse response = taskService.createTask(taskRequest);
-
-    assertNotNull(response);
-    assertEquals(taskResponse, response);
-
-    verify(restTemplate, times(1)).getForObject("http://user-service/api/v1/user/" + taskRequest.getUserId(),
-        UserResponse.class);
-    verify(restTemplate, times(1)).getForObject(
-        "http://household-service/api/v1/household/" + taskRequest.getHouseholdId(),
-        HouseholdResponse.class);
-    verify(taskRepository, times(1)).save(any(Task.class));
-  }
-
-  @Description("GET /api/v1/task/{id} - Test get task by id with invalid parameter")
-  @Test
-  public void testGetTaskByIdWithInvalidParam() {
-    assertThrows(TaskInvalidParamException.class, () -> taskService.getTaskById(null));
-  }
-
-  @Description("GET /api/v1/task/{id} - Test get task by id with task not found")
-  @Test
-  public void testGetTaskByIdWithTaskNotFound() {
-    when(taskRepository.findById("invalidId")).thenReturn(Optional.empty());
-
-    assertThrows(TaskNotFoundException.class, () -> taskService.getTaskById("invalidId"));
-  }
-
-  @Description("GET /api/v1/task/{id} - Test get task by id success")
-  @Test
-  public void testGetTaskByIdSuccess() {
-    when(taskRepository.findById("1")).thenReturn(Optional.of(task));
-    TaskResponse response = taskService.getTaskById("1");
-
-    assertNotNull(response);
-    assertEquals(taskResponse, response);
-
-    verify(taskRepository, times(1)).findById("1");
-  }
-
-  @Description("GET /api/v1/task/user/{userId} - Test get all tasks by user id with invalid param")
-  @Test
-  public void testGetAllTasksByUserIdWithInvalidParam() {
-    assertThrows(TaskInvalidParamException.class, () -> taskService.getAllTasksByUserId(null));
-  }
-
-  @Description("GET /api/v1/task/user/{userId} - Test get all tasks by user id with user not found")
-  @Test
-  public void testGetAllTasksByUserIdWithUserNotFound() {
-    when(restTemplate.getForObject("http://user-service/api/v1/user/" + taskRequest.getUserId(), UserResponse.class))
-        .thenReturn(null);
-
-    assertThrows(UserNotFoundException.class, () -> taskService.getAllTasksByUserId("user1"));
-  }
-
-  @Description("GET /api/v1/task/user/{userId} - Test get all tasks by user id with internal communication exception")
-  @Test
-  public void testGetAllTasksByUserIdWithInternalCommunicationException() {
-    when(restTemplate.getForObject("http://user-service/api/v1/user/" + taskRequest.getUserId(), UserResponse.class))
-        .thenThrow(new RestClientException("Internal error"));
-
-    assertThrows(TaskInternalCommunicationException.class, () -> taskService.getAllTasksByUserId("user1"));
-  }
-
-  @Description("GET /api/v1/task/user/{userId} - Test get all tasks by user id success")
-  @Test
-  public void testGetAllTasksByUserIdSuccess() {
-    List<Task> tasks = Arrays.asList(task);
-
-    when(restTemplate.getForObject("http://user-service/api/v1/user/" + taskRequest.getUserId(), UserResponse.class))
-        .thenReturn(userResponse);
-    when(taskRepository.findByUserId(anyString())).thenReturn(tasks);
-
-    List<TaskResponse> responses = taskService.getAllTasksByUserId("user1");
-
-    assertNotNull(responses);
-    assertEquals(1, responses.size());
-    assertEquals(taskResponse, responses.get(0));
-
-    verify(restTemplate, times(1)).getForObject("http://user-service/api/v1/user/" + taskRequest.getUserId(),
-        UserResponse.class);
-    verify(taskRepository, times(1)).findByUserId(anyString());
-  }
-
-  @Description("GET /api/v1/task/household/{householdId} - Test get all tasks by household id with invalid param")
-  @Test
-  public void testGetAllTasksByHouseholdIdWithInvalidParam() {
-    assertThrows(TaskInvalidParamException.class, () -> taskService.getAllTasksByHouseholdId(null));
-  }
-
-  @Description("GET /api/v1/task/household/{householdId} - Test get all tasks by household id with household not found")
-  @Test
-  public void testGetAllTasksByHouseholdIdWithHouseholdNotFound() {
-    when(restTemplate.getForObject("http://household-service/api/v1/household/" + taskRequest.getHouseholdId(),
-        HouseholdResponse.class))
-        .thenReturn(null);
-
-    assertThrows(HouseholdNotFoundException.class, () -> taskService.getAllTasksByHouseholdId("household1"));
-  }
-
-  @Description("GET /api/v1/task/household/{householdId} - Test get all tasks by household id with internal communication exception")
-  @Test
-  public void testGetAllTasksByHouseholdIdWithInternalCommunicationException() {
-    when(restTemplate.getForObject("http://household-service/api/v1/household/" + taskRequest.getHouseholdId(),
-        HouseholdResponse.class))
-        .thenThrow(new RestClientException("Internal error"));
-
-    assertThrows(TaskInternalCommunicationException.class, () -> taskService.getAllTasksByHouseholdId("household1"));
-  }
-
-  @Description("GET /api/v1/task/household/{householdId} - Test get all tasks by household id success")
-  @Test
-  public void testGetAllTasksByHouseholdIdSuccess() {
-    List<Task> tasks = Arrays.asList(task);
-
-    when(restTemplate.getForObject("http://household-service/api/v1/household/" + taskRequest.getHouseholdId(),
-        HouseholdResponse.class))
-        .thenReturn(householdResponse);
-    when(taskRepository.findByHouseholdId(anyString())).thenReturn(tasks);
-
-    List<TaskResponse> responses = taskService.getAllTasksByHouseholdId("household1");
-
-    assertNotNull(responses);
-    assertEquals(1, responses.size());
-    assertEquals(taskResponse, responses.get(0));
-
-    verify(restTemplate, times(1)).getForObject(
-        "http://household-service/api/v1/household/" + taskRequest.getHouseholdId(),
-        HouseholdResponse.class);
-    verify(taskRepository, times(1)).findByHouseholdId(anyString());
-  }
-
-  @Description("PUT /api/v1/task/{id} - Test update task with invalid param")
-  @Test
-  public void testUpdateTaskWithInvalidParam() {
-    assertThrows(TaskInvalidParamException.class,
-        () -> taskService.updateTask(null, TaskEditMetadataRequest.builder().build()));
-  }
-
-  @Description("PUT /api/v1/task/{id} - Test update task with invalid body")
-  @Test
-  public void testUpdateTaskWithInvalidBody() {
-    TaskEditMetadataRequest request = TaskEditMetadataRequest
-        .builder()
-        .build();
-
-    assertThrows(TaskInvalidBodyException.class, () -> taskService.updateTask("1", request));
-  }
-
-  @Description("PUT /api/v1/task/{id} - Test update task with task not found")
-  @Test
-  public void testUpdateTaskWithTaskNotFound() {
-    when(taskRepository.findById(anyString())).thenReturn(Optional.empty());
-
-    TaskEditMetadataRequest request = TaskEditMetadataRequest
-        .builder()
-        .title("Updated Task")
-        .description("Updated description")
-        .frequency("WEEKLY")
-        .tag("CLEANING")
-        .build();
-
-    assertThrows(TaskNotFoundException.class,
-        () -> taskService.updateTask("1", request));
-  }
-
-  @Description("PUT /api/v1/task/{id} - Test update task success")
-  @Test
-  public void testUpdateTaskSuccess() {
-    TaskEditMetadataRequest request = TaskEditMetadataRequest
-        .builder()
-        .title("Updated Task")
+    editRequest = TaskEditMetadataRequest.builder()
+        .title("Updated")
         .description("Updated description")
         .frequency("ONCE_A_WEEK")
-        .tag("KITCHEN")
+        .tag("GENERAL")
         .build();
 
-    when(taskRepository.findById(anyString())).thenReturn(Optional.of(task));
-    when(taskRepository.save(any(Task.class))).thenReturn(task);
+    doThrow(new TaskUnforbiddenActionException("not a member")).when(membershipChecker)
+        .requireMember(INTRUDER, HOUSEHOLD);
 
-    TaskResponse response = taskService.updateTask("1", request);
+    when(taskRepository.save(any(Task.class))).thenAnswer(invocation -> invocation.getArgument(0));
+  }
+
+  // --- create ---
+
+  @Description("Create task with invalid body")
+  @Test
+  public void testCreateTaskWithInvalidBody() {
+    assertThrows(TaskInvalidBodyException.class, () -> taskService.createTask(ME, TaskRequest.builder().build()));
+  }
+
+  @Description("Create task success for a household member")
+  @Test
+  public void testCreateTaskSuccess() {
+    TaskResponse response = taskService.createTask(ME, taskRequest);
 
     assertNotNull(response);
-    assertEquals("Updated Task", response.getTitle());
-    assertEquals("Updated description", response.getDescription());
-    assertEquals("ONCE_A_WEEK", response.getFrequency());
-    assertEquals("KITCHEN", response.getTag());
-
-    verify(taskRepository, times(1)).findById("1");
-    verify(taskRepository, times(1)).save(any(Task.class));
+    assertEquals("Test Task", response.getTitle());
+    assertEquals(HOUSEHOLD, response.getHouseholdId());
+    assertEquals("PENDING", response.getStatus());
+    assertNull(response.getUserId());
+    verify(membershipChecker).requireMember(ME, HOUSEHOLD);
   }
 
-  @Description("PUT /api/v1/task/{id}/status - Test update task status with invalid param")
+  @Description("Cannot create a task in someone else's household")
   @Test
-  public void testUpdateTaskStatusWithInvalidParam() {
-    assertThrows(TaskInvalidParamException.class,
-        () -> taskService.updateTaskStatus(null, new TaskEditStatusRequest()));
+  public void testCreateTaskInForeignHousehold() {
+    assertThrows(TaskUnforbiddenActionException.class, () -> taskService.createTask(INTRUDER, taskRequest));
+    verify(taskRepository, never()).save(any());
   }
 
-  @Description("PUT /api/v1/task/{id}/status - Test update task status with invalid body")
+  @Description("Create task when the membership check cannot reach userhousehold-service")
   @Test
-  public void testUpdateTaskStatusWithInvalidBody() {
-    TaskEditStatusRequest request = TaskEditStatusRequest
-        .builder()
-        .build();
-    assertThrows(TaskInvalidBodyException.class, () -> taskService.updateTaskStatus("1", request));
+  public void testCreateTaskWithInternalCommunicationException() {
+    doThrow(new TaskInternalCommunicationException("down")).when(membershipChecker).requireMember(ME, HOUSEHOLD);
+
+    assertThrows(TaskInternalCommunicationException.class, () -> taskService.createTask(ME, taskRequest));
   }
 
-  @Description("PUT /api/v1/task/{id}/status - Test update task status with task not found")
+  // --- read ---
+
+  @Description("Get task by id with invalid param")
   @Test
-  public void testUpdateTaskStatusWithTaskNotFound() {
+  public void testGetTaskByIdWithInvalidParam() {
+    assertThrows(TaskInvalidParamException.class, () -> taskService.getTaskById(ME, null));
+  }
+
+  @Description("Get task by id with task not found")
+  @Test
+  public void testGetTaskByIdWithTaskNotFound() {
     when(taskRepository.findById(anyString())).thenReturn(Optional.empty());
 
-    TaskEditStatusRequest request = TaskEditStatusRequest
-        .builder()
-        .status("COMPLETED")
-        .userId("user1")
-        .build();
-
-    assertThrows(TaskNotFoundException.class,
-        () -> taskService.updateTaskStatus("1", request));
+    assertThrows(TaskNotFoundException.class, () -> taskService.getTaskById(ME, "task1"));
   }
 
-  @Description("PUT /api/v1/task/{id}/status - Test update task status with forbidden action")
+  @Description("Get task by id success")
   @Test
-  public void testUpdateTaskStatusWithForbiddenAction() {
-    TaskEditStatusRequest request = TaskEditStatusRequest
-        .builder()
-        .status("COMPLETED")
-        .userId("user2")
-        .build();
+  public void testGetTaskByIdSuccess() {
+    when(taskRepository.findById("task1")).thenReturn(Optional.of(task));
 
-    task.setUserId("user1");
-
-    when(taskRepository.findById(anyString())).thenReturn(Optional.of(task));
-
-    assertThrows(TaskUnforbiddenActionException.class, () -> taskService.updateTaskStatus("1", request));
+    assertEquals("task1", taskService.getTaskById(ME, "task1").getId());
   }
 
-  @Description("PUT /api/v1/task/{id}/status - Test update task status success")
+  @Description("Cannot read a task from someone else's household")
   @Test
-  public void testUpdateTaskStatusSuccess() {
-    TaskEditStatusRequest request = TaskEditStatusRequest
-        .builder()
-        .status("COMPLETED")
-        .userId("user1")
-        .build();
+  public void testGetTaskByIdAsNonMember() {
+    when(taskRepository.findById("task1")).thenReturn(Optional.of(task));
 
-    task.setUserId("user1");
-
-    when(taskRepository.findById(anyString())).thenReturn(Optional.of(task));
-
-    when(taskRepository.save(any(Task.class))).thenReturn(task);
-
-    TaskResponse response = taskService.updateTaskStatus("1", request);
-
-    assertNotNull(response);
-    assertEquals("COMPLETED", response.getStatus());
-
-    verify(taskRepository, times(1)).findById("1");
-    verify(taskRepository, times(1)).save(any(Task.class));
+    assertThrows(TaskUnforbiddenActionException.class, () -> taskService.getTaskById(INTRUDER, "task1"));
   }
 
-  @Description("DELETE /api/v1/task/{id} - Test delete task with invalid param")
+  @Description("Get the caller's own tasks")
   @Test
-  public void testDeleteTaskWithInvalidParam() {
-    assertThrows(TaskInvalidParamException.class, () -> taskService.deleteTask(null));
+  public void testGetAllTasksByUserIdSuccess() {
+    task.setUserId(ME);
+    when(taskRepository.findByUserId(ME)).thenReturn(Arrays.asList(task));
+
+    List<TaskResponse> response = taskService.getAllTasksByUserId(ME, ME);
+
+    assertEquals(1, response.size());
   }
 
-  @Description("DELETE /api/v1/task/{id} - Test delete task with task not found")
+  @Description("Cannot list another user's tasks")
   @Test
-  public void testDeleteTaskWithTaskNotFound() {
-    when(taskRepository.existsById(anyString())).thenReturn(false);
-
-    assertThrows(TaskNotFoundException.class, () -> taskService.deleteTask("1"));
+  public void testGetAllTasksByUserIdForAnotherUser() {
+    assertThrows(TaskUnforbiddenActionException.class, () -> taskService.getAllTasksByUserId(INTRUDER, ME));
+    verify(taskRepository, never()).findByUserId(anyString());
   }
 
-  @Description("DELETE /api/v1/task/{id} - Test delete task success")
+  @Description("Get all tasks by user id with invalid param")
+  @Test
+  public void testGetAllTasksByUserIdWithInvalidParam() {
+    assertThrows(TaskInvalidParamException.class, () -> taskService.getAllTasksByUserId(ME, null));
+  }
+
+  @Description("Get household tasks success")
+  @Test
+  public void testGetAllTasksByHouseholdIdSuccess() {
+    when(taskRepository.findByHouseholdId(HOUSEHOLD)).thenReturn(Arrays.asList(task, task));
+
+    assertEquals(2, taskService.getAllTasksByHouseholdId(ME, HOUSEHOLD).size());
+  }
+
+  @Description("Cannot list another household's tasks")
+  @Test
+  public void testGetAllTasksByHouseholdIdAsNonMember() {
+    assertThrows(TaskUnforbiddenActionException.class,
+        () -> taskService.getAllTasksByHouseholdId(INTRUDER, HOUSEHOLD));
+    verify(taskRepository, never()).findByHouseholdId(anyString());
+  }
+
+  @Description("Get all tasks by household id with invalid param")
+  @Test
+  public void testGetAllTasksByHouseholdIdWithInvalidParam() {
+    assertThrows(TaskInvalidParamException.class, () -> taskService.getAllTasksByHouseholdId(ME, null));
+  }
+
+  // --- update / delete ---
+
+  @Description("Update task with invalid body")
+  @Test
+  public void testUpdateTaskWithInvalidBody() {
+    assertThrows(TaskInvalidBodyException.class,
+        () -> taskService.updateTask(ME, "task1", TaskEditMetadataRequest.builder().build()));
+  }
+
+  @Description("Update task success")
+  @Test
+  public void testUpdateTaskSuccess() {
+    when(taskRepository.findById("task1")).thenReturn(Optional.of(task));
+
+    TaskResponse response = taskService.updateTask(ME, "task1", editRequest);
+
+    assertEquals("Updated", response.getTitle());
+    assertEquals("ONCE_A_WEEK", response.getFrequency());
+  }
+
+  @Description("Cannot update a task from someone else's household")
+  @Test
+  public void testUpdateTaskAsNonMember() {
+    when(taskRepository.findById("task1")).thenReturn(Optional.of(task));
+
+    assertThrows(TaskUnforbiddenActionException.class, () -> taskService.updateTask(INTRUDER, "task1", editRequest));
+    verify(taskRepository, never()).save(any());
+  }
+
+  @Description("Delete task success")
   @Test
   public void testDeleteTaskSuccess() {
-    when(taskRepository.existsById(anyString())).thenReturn(true);
+    when(taskRepository.findById("task1")).thenReturn(Optional.of(task));
 
-    doNothing().when(taskRepository).deleteById(anyString());
+    taskService.deleteTask(ME, "task1");
 
-    taskService.deleteTask("1");
-
-    verify(taskRepository, times(1)).deleteById("1");
+    verify(taskRepository, times(1)).deleteById("task1");
   }
 
-  @Description("PUT /api/v1/task/{id}/unassign - Test unassign task with invalid param")
+  @Description("Delete task not found")
   @Test
-  public void testUnassignTaskWithInvalidParam() {
-    assertThrows(TaskInvalidParamException.class, () -> taskService.unassignTask(null, "user1"));
-    assertThrows(TaskInvalidParamException.class, () -> taskService.unassignTask("1", null));
-  }
-
-  @Description("PUT /api/v1/task/{id}/unassign - Test unassign task with task not found")
-  @Test
-  public void testUnassignTaskWithTaskNotFound() {
+  public void testDeleteTaskWithTaskNotFound() {
     when(taskRepository.findById(anyString())).thenReturn(Optional.empty());
 
-    assertThrows(TaskNotFoundException.class, () -> taskService.unassignTask("1", "user1"));
+    assertThrows(TaskNotFoundException.class, () -> taskService.deleteTask(ME, "task1"));
   }
 
-  @Description("PUT /api/v1/task/{id}/unassign - Test unassign task with forbidden action")
+  @Description("Cannot delete a task from someone else's household")
   @Test
-  public void testUnassignTaskWithForbiddenAction() {
-    task.setUserId("user1");
+  public void testDeleteTaskAsNonMember() {
+    when(taskRepository.findById("task1")).thenReturn(Optional.of(task));
 
-    when(taskRepository.findById(anyString())).thenReturn(Optional.of(task));
-
-    assertThrows(TaskUnforbiddenActionException.class, () -> taskService.unassignTask("1", "user2"));
+    assertThrows(TaskUnforbiddenActionException.class, () -> taskService.deleteTask(INTRUDER, "task1"));
+    verify(taskRepository, never()).deleteById(anyString());
   }
 
-  @Description("PUT /api/v1/task/{id}/unassign - Test unassign task success")
-  @Test
-  public void testUnassignTaskSuccess() {
-    task.setUserId("user1");
+  // --- assign / unassign / status ---
 
-    when(taskRepository.findById(anyString())).thenReturn(Optional.of(task));
-    when(taskRepository.save(any(Task.class))).thenReturn(task);
-
-    TaskResponse response = taskService.unassignTask("1", "user1");
-
-    assertNotNull(response);
-    assertNull(response.getUserId());
-    assertEquals(Status.PENDING.name(), response.getStatus());
-
-    verify(taskRepository, times(1)).findById("1");
-    verify(taskRepository, times(1)).save(any(Task.class));
-  }
-
-  @Description("PUT /api/v1/task/{id}/assign - Test assign task with invalid param")
-  @Test
-  public void testAssignTaskWithInvalidParam() {
-    assertThrows(TaskInvalidParamException.class, () -> taskService.assignTask(null, "user1"));
-    assertThrows(TaskInvalidParamException.class, () -> taskService.assignTask("1", null));
-  }
-
-  @Description("PUT /api/v1/task/{id}/assign - Test assign task with task not found")
-  @Test
-  public void testAssignTaskWithTaskNotFound() {
-    when(taskRepository.findById(anyString())).thenReturn(Optional.empty());
-
-    assertThrows(TaskNotFoundException.class, () -> taskService.assignTask("1", "user1"));
-  }
-
-  @Description("PUT /api/v1/task/{id}/assign - Test assign task with forbidden action")
-  @Test
-  public void testAssignTaskWithForbiddenAction() {
-    task.setUserId("user1");
-
-    when(taskRepository.findById(anyString())).thenReturn(Optional.of(task));
-
-    assertThrows(TaskUnforbiddenActionException.class, () -> taskService.assignTask("1", "user1"));
-  }
-
-  @Description("PUT /api/v1/task/{id}/assign - Test assign task success")
+  @Description("Assign an unassigned task to yourself")
   @Test
   public void testAssignTaskSuccess() {
-    when(taskRepository.findById(anyString())).thenReturn(Optional.of(task));
-    when(taskRepository.save(any(Task.class))).thenReturn(task);
+    when(taskRepository.findById("task1")).thenReturn(Optional.of(task));
 
-    TaskResponse response = taskService.assignTask("1", "user1");
+    assertEquals(ME, taskService.assignTask(ME, "task1", ME).getUserId());
+  }
 
-    assertNotNull(response);
-    assertEquals("user1", response.getUserId());
+  @Description("Cannot assign a task to someone else")
+  @Test
+  public void testAssignTaskToAnotherUser() {
+    assertThrows(TaskUnforbiddenActionException.class, () -> taskService.assignTask(INTRUDER, "task1", ME));
+    verify(taskRepository, never()).save(any());
+  }
 
-    verify(taskRepository, times(1)).findById("1");
-    verify(taskRepository, times(1)).save(any(Task.class));
+  @Description("Cannot assign yourself a task from another household")
+  @Test
+  public void testAssignTaskAsNonMember() {
+    when(taskRepository.findById("task1")).thenReturn(Optional.of(task));
+
+    assertThrows(TaskUnforbiddenActionException.class, () -> taskService.assignTask(INTRUDER, "task1", INTRUDER));
+    verify(taskRepository, never()).save(any());
+  }
+
+  @Description("Cannot assign a task that is already assigned")
+  @Test
+  public void testAssignTaskAlreadyAssigned() {
+    task.setUserId("someoneElse");
+    when(taskRepository.findById("task1")).thenReturn(Optional.of(task));
+
+    assertThrows(TaskUnforbiddenActionException.class, () -> taskService.assignTask(ME, "task1", ME));
+  }
+
+  @Description("Assign task with invalid param")
+  @Test
+  public void testAssignTaskWithInvalidParam() {
+    assertThrows(TaskInvalidParamException.class, () -> taskService.assignTask(ME, null, ME));
+  }
+
+  @Description("Unassign your own task")
+  @Test
+  public void testUnassignTaskSuccess() {
+    task.setUserId(ME);
+    task.setStatus(Status.COMPLETED);
+    when(taskRepository.findById("task1")).thenReturn(Optional.of(task));
+
+    TaskResponse response = taskService.unassignTask(ME, "task1", ME);
+
+    assertNull(response.getUserId());
+    assertEquals("PENDING", response.getStatus());
+  }
+
+  @Description("Cannot unassign someone else's task")
+  @Test
+  public void testUnassignTaskOfAnotherUser() {
+    task.setUserId(ME);
+
+    assertThrows(TaskUnforbiddenActionException.class, () -> taskService.unassignTask(INTRUDER, "task1", ME));
+    verify(taskRepository, never()).save(any());
+  }
+
+  @Description("Unassigning an unassigned task is forbidden, not a NullPointerException")
+  @Test
+  public void testUnassignUnassignedTask() {
+    when(taskRepository.findById("task1")).thenReturn(Optional.of(task));
+
+    assertThrows(TaskUnforbiddenActionException.class, () -> taskService.unassignTask(ME, "task1", ME));
+  }
+
+  @Description("Update the status of your own task")
+  @Test
+  public void testUpdateTaskStatusSuccess() {
+    task.setUserId(ME);
+    when(taskRepository.findById("task1")).thenReturn(Optional.of(task));
+
+    TaskResponse response = taskService.updateTaskStatus(ME, "task1",
+        TaskEditStatusRequest.builder().status("COMPLETED").userId(ME).build());
+
+    assertEquals("COMPLETED", response.getStatus());
+  }
+
+  @Description("Spoofing userId in the body does not allow changing someone else's task status")
+  @Test
+  public void testUpdateTaskStatusWithSpoofedUserId() {
+    task.setUserId(ME);
+    when(taskRepository.findById("task1")).thenReturn(Optional.of(task));
+
+    assertThrows(TaskUnforbiddenActionException.class, () -> taskService.updateTaskStatus(INTRUDER, "task1",
+        TaskEditStatusRequest.builder().status("COMPLETED").userId(ME).build()));
+    verify(taskRepository, never()).save(any());
+  }
+
+  @Description("Update task status with invalid body")
+  @Test
+  public void testUpdateTaskStatusWithInvalidBody() {
+    assertThrows(TaskInvalidBodyException.class,
+        () -> taskService.updateTaskStatus(ME, "task1", TaskEditStatusRequest.builder().build()));
+  }
+
+  @Description("extractErrorMessage pulls the message out of a JSON error body")
+  @Test
+  public void testExtractErrorMessage() {
+    assertEquals("boom", taskService.extractErrorMessage(new RestClientException("500: {\"message\":\"boom\"}")));
   }
 }

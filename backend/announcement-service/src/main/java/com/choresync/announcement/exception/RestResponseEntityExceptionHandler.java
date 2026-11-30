@@ -76,4 +76,13 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
             .build(),
         HttpStatus.NOT_FOUND);
   }
+
+  @ExceptionHandler(AnnouncementForbiddenException.class)
+  public ResponseEntity<ErrorResponse> handleAnnouncementForbiddenException(AnnouncementForbiddenException exception) {
+    return new ResponseEntity<>(
+        ErrorResponse.builder()
+            .message(exception.getMessage())
+            .build(),
+        HttpStatus.FORBIDDEN);
+  }
 }
