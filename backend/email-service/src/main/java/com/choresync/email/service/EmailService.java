@@ -8,5 +8,5 @@ import com.choresync.email.model.EmailResponse;
 public interface EmailService {
   String extractErrorMessage(RestClientException e);
 
-  EmailResponse sendEmail(EmailRequest emailRequest);
+  EmailResponse sendEmail(String callerId, EmailRequest emailRequest);
 }

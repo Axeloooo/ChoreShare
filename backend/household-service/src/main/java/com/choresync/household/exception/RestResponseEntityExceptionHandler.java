@@ -43,4 +43,23 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
             .build(),
         HttpStatus.BAD_REQUEST);
   }
+
+  @ExceptionHandler(HouseholdForbiddenException.class)
+  public ResponseEntity<ErrorResponse> handleHouseholdForbiddenException(HouseholdForbiddenException exception) {
+    return new ResponseEntity<>(
+        ErrorResponse.builder()
+            .message(exception.getMessage())
+            .build(),
+        HttpStatus.FORBIDDEN);
+  }
+
+  @ExceptionHandler(HouseholdInternalCommunicationException.class)
+  public ResponseEntity<ErrorResponse> handleHouseholdInternalCommunicationException(
+      HouseholdInternalCommunicationException exception) {
+    return new ResponseEntity<>(
+        ErrorResponse.builder()
+            .message(exception.getMessage())
+            .build(),
+        HttpStatus.INTERNAL_SERVER_ERROR);
+  }
 }

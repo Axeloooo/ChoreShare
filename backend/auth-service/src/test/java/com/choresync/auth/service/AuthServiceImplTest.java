@@ -25,6 +25,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
+import com.choresync.auth.external.UserServiceUris;
+
 import com.choresync.auth.exception.AuthInternalCommunicationException;
 import com.choresync.auth.exception.AuthInvalidParamException;
 import com.choresync.auth.exception.AuthRequestBodyException;
@@ -116,7 +118,7 @@ public class AuthServiceImplTest {
   @Test
   public void testRegisterUserWithInternalCommunicationException() {
     when(passwordEncoder.encode(authRegisterRequest.getPassword())).thenReturn(userRequest.getPassword());
-    when(restTemplate.postForObject("http://user-service/api/v1/user", userRequest, UserAuthResponse.class))
+    when(restTemplate.postForObject(UserServiceUris.CREATE_USER, userRequest, UserAuthResponse.class))
         .thenThrow(new RestClientException("Internal error"));
 
     assertThrows(AuthInternalCommunicationException.class, () -> authService.registerUser(authRegisterRequest));
@@ -126,7 +128,7 @@ public class AuthServiceImplTest {
   @Test
   public void testRegisterUserSuccess() {
     when(passwordEncoder.encode(authRegisterRequest.getPassword())).thenReturn(userRequest.getPassword());
-    when(restTemplate.postForObject("http://user-service/api/v1/user", userRequest, UserAuthResponse.class))
+    when(restTemplate.postForObject(UserServiceUris.CREATE_USER, userRequest, UserAuthResponse.class))
         .thenReturn(userResponse);
     when(jwtService.generateToken(userResponse.getId())).thenReturn("token");
 
@@ -136,7 +138,7 @@ public class AuthServiceImplTest {
     assertEquals("token", response.getToken());
 
     verify(passwordEncoder, times(1)).encode(anyString());
-    verify(restTemplate, times(1)).postForObject("http://user-service/api/v1/user", userRequest,
+    verify(restTemplate, times(1)).postForObject(UserServiceUris.CREATE_USER, userRequest,
         UserAuthResponse.class);
     verify(jwtService, times(1)).generateToken(userResponse.getId());
   }
@@ -150,7 +152,7 @@ public class AuthServiceImplTest {
   @Description("POST /api/v1/auth/login - Test login user with user not found")
   @Test
   public void testLoginUserWithUserNotFound() {
-    when(restTemplate.getForObject("http://user-service/api/v1/user/username/" + authLoginRequest.getUsername(),
+    when(restTemplate.getForObject(UserServiceUris.byUsername(authLoginRequest.getUsername()),
         UserAuthResponse.class)).thenReturn(null);
 
     assertThrows(UserNotFoundException.class, () -> authService.loginUser(authLoginRequest));
@@ -159,7 +161,7 @@ public class AuthServiceImplTest {
   @Description("POST /api/v1/auth/login - Test login user with internal communication exception")
   @Test
   public void testLoginUserWithInternalCommunicationException() {
-    when(restTemplate.getForObject("http://user-service/api/v1/user/username/" + authLoginRequest.getUsername(),
+    when(restTemplate.getForObject(UserServiceUris.byUsername(authLoginRequest.getUsername()),
         UserAuthResponse.class)).thenThrow(new RestClientException("Internal error"));
 
     assertThrows(AuthInternalCommunicationException.class, () -> authService.loginUser(authLoginRequest));
@@ -168,7 +170,7 @@ public class AuthServiceImplTest {
   @Description("POST /api/v1/auth/login - Test login user success")
   @Test
   public void testLoginUserSuccess() {
-    when(restTemplate.getForObject("http://user-service/api/v1/user/username/" + authLoginRequest.getUsername(),
+    when(restTemplate.getForObject(UserServiceUris.byUsername(authLoginRequest.getUsername()),
         UserAuthResponse.class)).thenReturn(userResponse);
     when(jwtService.generateToken(userResponse.getId())).thenReturn("token");
 
@@ -178,7 +180,7 @@ public class AuthServiceImplTest {
     assertEquals("token", response.getToken());
 
     verify(restTemplate, times(1)).getForObject(
-        "http://user-service/api/v1/user/username/" + authLoginRequest.getUsername(),
+        UserServiceUris.byUsername(authLoginRequest.getUsername()),
         UserAuthResponse.class);
 
     verify(jwtService, times(1)).generateToken(userResponse.getId());
@@ -212,5 +214,12 @@ public class AuthServiceImplTest {
     assertTrue(authValidateResponse.getIsValid());
 
     verify(jwtService, times(1)).validateToken("validToken");
+  }
+
+  @Description("Usernames are encoded as one path segment in the internal lookup URL")
+  @Test
+  public void testUsernameIsEncodedInLookupUrl() {
+    assertEquals("http://user-service/internal/v1/user/username/..%2F..%2Fx%3Fy",
+        UserServiceUris.byUsername("../../x?y").toString());
   }
 }

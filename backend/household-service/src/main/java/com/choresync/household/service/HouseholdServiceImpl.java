@@ -1,8 +1,5 @@
 package com.choresync.household.service;
 
-import java.util.ArrayList;
-import java.util.List;
-
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -13,14 +10,19 @@ import com.choresync.household.exception.HouseholdNotFoundException;
 import com.choresync.household.model.HouseholdRequest;
 import com.choresync.household.model.HouseholdResponse;
 import com.choresync.household.repository.HouseholdRepository;
+import com.choresync.household.security.InviteCodes;
+import com.choresync.household.security.MembershipChecker;
 
 @Service
 public class HouseholdServiceImpl implements HouseholdService {
   @Autowired
   private HouseholdRepository householdRepository;
 
+  @Autowired
+  private MembershipChecker membershipChecker;
+
   /*
-   * This method creates a household
+   * This method creates a household (internal: called by userhousehold-service)
    * 
    * @param householdRequest
    * 
@@ -37,23 +39,16 @@ public class HouseholdServiceImpl implements HouseholdService {
     Household household = Household
         .builder()
         .name(householdRequest.getName())
+        .inviteCode(InviteCodes.generate())
         .build();
 
     Household newHousehold = householdRepository.save(household);
 
-    HouseholdResponse householdResponse = HouseholdResponse
-        .builder()
-        .id(newHousehold.getId())
-        .name(newHousehold.getName())
-        .createdAt(newHousehold.getCreatedAt())
-        .updatedAt(newHousehold.getUpdatedAt())
-        .build();
-
-    return householdResponse;
+    return toResponse(newHousehold);
   }
 
   /*
-   * This method returns a household by id
+   * This method returns a household by id (internal: no caller check)
    * 
    * @param id
    * 
@@ -72,60 +67,72 @@ public class HouseholdServiceImpl implements HouseholdService {
     Household household = householdRepository.findById(id)
         .orElseThrow(() -> new HouseholdNotFoundException("Household not found"));
 
-    HouseholdResponse householdResponse = HouseholdResponse.builder()
-        .id(household.getId())
-        .name(household.getName())
-        .createdAt(household.getCreatedAt())
-        .updatedAt(household.getUpdatedAt())
-        .build();
-
-    return householdResponse;
+    return toResponse(ensureInviteCode(household));
   }
 
   /*
-   * This method returns a list of all households
+   * This method returns a household by id if the caller is a member of it
    * 
-   * @return List<HouseholdResponse>
-   */
-  @Override
-  public List<HouseholdResponse> getAllHouseholds() {
-    List<Household> households = householdRepository.findAll();
-
-    List<HouseholdResponse> householdResponses = new ArrayList<>();
-
-    for (Household household : households) {
-      HouseholdResponse householdResponse = HouseholdResponse.builder()
-          .id(household.getId())
-          .name(household.getName())
-          .createdAt(household.getCreatedAt())
-          .updatedAt(household.getUpdatedAt())
-          .build();
-
-      householdResponses.add(householdResponse);
-    }
-
-    return householdResponses;
-  }
-
-  /*
-   * This method deletes a household by id
+   * @param callerId
    * 
    * @param id
    * 
-   * @throws HouseholdInvalidParamException
+   * @return HouseholdResponse
    * 
-   * @throws HouseholdNotFoundException
+   * @throws HouseholdForbiddenException
    */
   @Override
-  public void deleteHousehold(String id) {
+  public HouseholdResponse getHouseholdById(String callerId, String id) {
     if (id == null) {
       throw new HouseholdInvalidParamException("Invalid requets parameter");
     }
 
-    if (!householdRepository.existsById(id)) {
-      throw new HouseholdNotFoundException("Household not found");
+    membershipChecker.requireMember(callerId, id);
+
+    return getHouseholdById(id);
+  }
+
+  /*
+   * This method returns the household an invite code belongs to (internal: used
+   * by userhousehold-service when someone joins)
+   * 
+   * @param inviteCode
+   * 
+   * @return HouseholdResponse
+   * 
+   * @throws HouseholdNotFoundException
+   */
+  @Override
+  public HouseholdResponse getHouseholdByInviteCode(String inviteCode) {
+    if (inviteCode == null || inviteCode.isBlank()) {
+      throw new HouseholdInvalidParamException("Invalid requets parameter");
     }
 
-    householdRepository.deleteById(id);
+    Household household = householdRepository.findByInviteCode(inviteCode.trim().toUpperCase())
+        .orElseThrow(() -> new HouseholdNotFoundException("Invalid invitation code"));
+
+    return toResponse(household);
+  }
+
+  /*
+   * Households created before invite codes existed get one the first time they
+   * are read.
+   */
+  private Household ensureInviteCode(Household household) {
+    if (household.getInviteCode() == null) {
+      household.setInviteCode(InviteCodes.generate());
+      return householdRepository.save(household);
+    }
+    return household;
+  }
+
+  private HouseholdResponse toResponse(Household household) {
+    return HouseholdResponse.builder()
+        .id(household.getId())
+        .name(household.getName())
+        .inviteCode(household.getInviteCode())
+        .createdAt(household.getCreatedAt())
+        .updatedAt(household.getUpdatedAt())
+        .build();
   }
 }

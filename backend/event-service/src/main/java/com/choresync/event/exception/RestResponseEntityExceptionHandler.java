@@ -76,4 +76,13 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
             .build(),
         HttpStatus.BAD_REQUEST);
   }
+
+  @ExceptionHandler(EventForbiddenException.class)
+  public ResponseEntity<ErrorResponse> handleEventForbiddenException(EventForbiddenException exception) {
+    return new ResponseEntity<>(
+        ErrorResponse.builder()
+            .message(exception.getMessage())
+            .build(),
+        HttpStatus.FORBIDDEN);
+  }
 }
