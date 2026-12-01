@@ -189,4 +189,29 @@ public class HouseholdServiceImplTest {
     assertThrows(HouseholdInvalidParamException.class, () -> householdService.getHouseholdByInviteCode(" "));
   }
 
+
+  @Description("Rotating the invite code replaces it with a new one")
+  @Test
+  public void testRotateInviteCode() {
+    household.setInviteCode("OLDCODEOLDCO");
+    when(householdRepository.findById(household.getId())).thenReturn(Optional.of(household));
+    when(householdRepository.save(any(Household.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+    HouseholdResponse response = householdService.rotateInviteCode("me", household.getId());
+
+    verify(membershipChecker).requireMember("me", household.getId());
+    assertNotEquals("OLDCODEOLDCO", response.getInviteCode());
+    assertEquals(12, response.getInviteCode().length());
+  }
+
+  @Description("Only members can rotate the invite code")
+  @Test
+  public void testRotateInviteCodeAsNonMember() {
+    doThrow(new HouseholdForbiddenException("not a member")).when(membershipChecker)
+        .requireMember("intruder", household.getId());
+
+    assertThrows(HouseholdForbiddenException.class,
+        () -> householdService.rotateInviteCode("intruder", household.getId()));
+    verify(householdRepository, never()).save(any());
+  }
 }

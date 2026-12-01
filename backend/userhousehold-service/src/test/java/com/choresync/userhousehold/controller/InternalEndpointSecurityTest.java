@@ -90,4 +90,16 @@ public class InternalEndpointSecurityTest {
 
     verify(userhouseholdService, never()).isMember(anyString(), anyString());
   }
+
+  @Test
+  public void apiRejectsRequestsThatDidNotComeThroughTheGateway() throws Exception {
+    mockMvc.perform(get("/api/v1/userhousehold/household/h").header(Headers.USER_ID, "me")
+        .header(Headers.GATEWAY_TOKEN, "wrong"))
+        .andExpect(status().isForbidden());
+    mockMvc.perform(get("/api/v1/userhousehold/household/h").header(Headers.USER_ID, "me")
+        .header(Headers.GATEWAY_TOKEN, ""))
+        .andExpect(status().isForbidden());
+
+    verify(userhouseholdService, never()).getUserhouseholdsByHouseholdId(anyString(), anyString());
+  }
 }

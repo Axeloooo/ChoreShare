@@ -34,6 +34,10 @@ kubectl patch secret choreshare-secrets \
   -p "{\"stringData\":{\"GATEWAY_API_TOKEN\":\"$(openssl rand -hex 32)\"}}"
 ```
 
+Roll out api-gateway before the backend services: a new service rejects requests from an old gateway pod, which sends no token. The Jenkins pipeline does this for you; it applies everything except the eight service deployments first, waits for those rollouts, then applies the services. If you apply manifests by hand, do the same.
+
+A service started without `GATEWAY_API_TOKEN` logs an error at startup and answers every `/api` request with 403.
+
 ## Internal-only tools
 
 Eureka, pgAdmin and Zipkin are not on the public ingress. Reach them with a port-forward:

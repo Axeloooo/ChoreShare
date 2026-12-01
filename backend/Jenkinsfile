@@ -38,8 +38,11 @@ pipeline {
                         ]
 
                         services.each { service ->
-                            def image = docker.build("${REPO_URI}/${service}:latest", "backend/${service}")
+                            // A unique tag per build changes the manifests, so every deploy
+                            // actually rolls the pods (and in the order below).
+                            def image = docker.build("${REPO_URI}/${service}:${env.BUILD_NUMBER}", "backend/${service}")
                             image.push()
+                            image.push("latest")
                         }
                     }
                 }
@@ -49,18 +52,40 @@ pipeline {
         stage("Deploy to GKE") {
             steps {
                 script {
-                    sh "rm -r backend/k8s/combined.yml"
-                    sh "sed -i 's|axeloooo|${REPO_URI}|g' backend/k8s/*.yml"
-                    sh "cat backend/k8s/*.yml > backend/k8s/combined.yml"
-                    step([
-                        $class: 'KubernetesEngineBuilder', 
-                        projectId: "${env.PROJECT_ID}", 
-                        clusterName: "${env.CLUSTER_NAME}", 
-                        location: "${env.CLUSTER_LOCATION}", 
-                        credentialsId: "${env.PROJECT_ID}", 
-                        verifyDeployments: true,
-                        manifestPattern: "backend/k8s/combined.yml",
-                    ])
+                    sh "rm -f backend/k8s/combined*.yml"
+                    sh "sed -i 's|axeloooo/\\([a-z-]*\\):latest|${REPO_URI}/\\1:${env.BUILD_NUMBER}|g' backend/k8s/*.yml"
+
+                    // Backend services reject /api requests without the X-Gateway-Token
+                    // the api-gateway adds, so the gateway (and the infrastructure it
+                    // needs) must be rolled out and ready before the services are.
+                    def backendServices = [
+                        "auth-service",
+                        "user-service",
+                        "task-service",
+                        "household-service",
+                        "userhousehold-service",
+                        "announcement-service",
+                        "event-service",
+                        "email-service"
+                    ]
+                    def serviceManifests = backendServices.collect { "backend/k8s/${it}-deployment.yml".toString() }
+                    def otherManifests = sh(script: "ls backend/k8s/*.yml", returnStdout: true).trim().split("\n")
+                        .findAll { !serviceManifests.contains(it) }
+
+                    sh "cat ${otherManifests.join(' ')} > backend/k8s/combined-1-gateway.yml"
+                    sh "cat ${serviceManifests.join(' ')} > backend/k8s/combined-2-services.yml"
+
+                    ["backend/k8s/combined-1-gateway.yml", "backend/k8s/combined-2-services.yml"].each { manifest ->
+                        step([
+                            $class: 'KubernetesEngineBuilder',
+                            projectId: "${env.PROJECT_ID}",
+                            clusterName: "${env.CLUSTER_NAME}",
+                            location: "${env.CLUSTER_LOCATION}",
+                            credentialsId: "${env.PROJECT_ID}",
+                            verifyDeployments: true,
+                            manifestPattern: manifest,
+                        ])
+                    }
                 }
             }
         }
