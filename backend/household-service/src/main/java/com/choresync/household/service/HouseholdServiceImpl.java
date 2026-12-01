@@ -153,14 +153,16 @@ public class HouseholdServiceImpl implements HouseholdService {
 
   /*
    * Households created before invite codes existed get one the first time they
-   * are read.
+   * are read. The conditional update means concurrent first reads agree on one
+   * code: whichever update lands first wins and everyone re-reads it.
    */
   private Household ensureInviteCode(Household household) {
-    if (household.getInviteCode() == null) {
-      household.setInviteCode(InviteCodes.generate());
-      return householdRepository.save(household);
+    if (household.getInviteCode() != null) {
+      return household;
     }
-    return household;
+    householdRepository.setInviteCodeIfMissing(household.getId(), InviteCodes.generate());
+    return householdRepository.findById(household.getId())
+        .orElseThrow(() -> new HouseholdNotFoundException("Household not found"));
   }
 
   private HouseholdResponse toResponse(Household household) {
