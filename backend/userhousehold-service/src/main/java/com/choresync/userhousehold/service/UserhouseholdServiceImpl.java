@@ -6,6 +6,7 @@ import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
@@ -398,10 +399,14 @@ public class UserhouseholdServiceImpl implements UserhouseholdService {
     } catch (RestClientException e) {
       // Fail closed: put the membership back so the user is not out of the
       // household while their copy of the code still works, and let them retry.
-      userhouseholdRepository.save(Userhousehold.builder()
-          .userId(userhousehold.getUserId())
-          .householdId(userhousehold.getHouseholdId())
-          .build());
+      try {
+        userhouseholdRepository.save(Userhousehold.builder()
+            .userId(userhousehold.getUserId())
+            .householdId(userhousehold.getHouseholdId())
+            .build());
+      } catch (DataIntegrityViolationException alreadyRestored) {
+        // A concurrent leave (or rejoin) already put the membership back.
+      }
       throw new UserhouseholdInternalCommunicationException(extractErrorMessage(e));
     }
   }
@@ -463,7 +468,12 @@ public class UserhouseholdServiceImpl implements UserhouseholdService {
         .householdId(householdResponse.getId())
         .build();
 
-    userhouseholdRepository.save(userHousehold);
+    try {
+      userhouseholdRepository.save(userHousehold);
+    } catch (DataIntegrityViolationException e) {
+      // A concurrent join for the same user got there first.
+      throw new UserhouseholdUserInHouseholdException("User already in household");
+    }
 
     return toHousehold(householdResponse);
   }
