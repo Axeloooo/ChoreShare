@@ -115,6 +115,43 @@ public class HouseholdServiceImpl implements HouseholdService {
   }
 
   /*
+   * Replaces a household's invite code so codes that were already sent out stop
+   * working (internal: userhousehold-service calls this when a member leaves).
+   * 
+   * @throws HouseholdInvalidParamException
+   * 
+   * @throws HouseholdNotFoundException
+   */
+  @Override
+  public HouseholdResponse rotateInviteCode(String id) {
+    if (id == null) {
+      throw new HouseholdInvalidParamException("Invalid requets parameter");
+    }
+
+    Household household = householdRepository.findById(id)
+        .orElseThrow(() -> new HouseholdNotFoundException("Household not found"));
+    household.setInviteCode(InviteCodes.generate());
+
+    return toResponse(householdRepository.save(household));
+  }
+
+  /*
+   * Replaces a household's invite code; any member may do this.
+   * 
+   * @throws HouseholdForbiddenException
+   */
+  @Override
+  public HouseholdResponse rotateInviteCode(String callerId, String id) {
+    if (id == null) {
+      throw new HouseholdInvalidParamException("Invalid requets parameter");
+    }
+
+    membershipChecker.requireMember(callerId, id);
+
+    return rotateInviteCode(id);
+  }
+
+  /*
    * Households created before invite codes existed get one the first time they
    * are read.
    */

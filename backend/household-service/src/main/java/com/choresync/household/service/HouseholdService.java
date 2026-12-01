@@ -12,4 +12,8 @@ public interface HouseholdService {
 
   HouseholdResponse getHouseholdByInviteCode(String inviteCode);
 
+  HouseholdResponse rotateInviteCode(String id);
+
+  HouseholdResponse rotateInviteCode(String callerId, String id);
+
 }
