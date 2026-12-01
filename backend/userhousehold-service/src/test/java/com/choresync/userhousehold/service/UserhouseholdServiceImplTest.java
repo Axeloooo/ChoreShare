@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -21,10 +22,13 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.springframework.context.annotation.Description;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
@@ -57,6 +61,8 @@ class UserhouseholdServiceImplTest {
   private static final URI MY_USER_URI = UserhouseholdServiceImpl.internalUri(UserhouseholdServiceImpl.USER_SERVICE, ME);
   private static final URI HOUSEHOLD_URI = UserhouseholdServiceImpl
       .internalUri(UserhouseholdServiceImpl.HOUSEHOLD_SERVICE, HOUSEHOLD);
+  private static final URI ROTATE_INVITE_URI = UserhouseholdServiceImpl
+      .internalUri(UserhouseholdServiceImpl.HOUSEHOLD_SERVICE, HOUSEHOLD, "invite-code");
   private static final URI CREATE_HOUSEHOLD_URI = UserhouseholdServiceImpl
       .internalUri(UserhouseholdServiceImpl.HOUSEHOLD_SERVICE);
   private static final URI INVITE_URI = UserhouseholdServiceImpl
@@ -347,7 +353,62 @@ class UserhouseholdServiceImplTest {
 
     userhouseholdService.deleteUserhouseholdById(ME, "uh1");
 
+    verify(restTemplate).postForObject(ROTATE_INVITE_URI, null, HouseholdResponse.class);
     verify(userhouseholdRepository, times(1)).deleteById("uh1");
+  }
+
+  @Description("Leaving is refused when the invite code cannot be rotated")
+  @Test
+  public void testDeleteUserhouseholdByIdWhenRotationFails() {
+    when(userhouseholdRepository.findById("uh1")).thenReturn(Optional.of(userhousehold));
+    when(restTemplate.postForObject(ROTATE_INVITE_URI, null, HouseholdResponse.class))
+        .thenThrow(new RestClientException("household-service down"));
+
+    assertThrows(UserhouseholdInternalCommunicationException.class,
+        () -> userhouseholdService.deleteUserhouseholdById(ME, "uh1"));
+    InOrder order = inOrder(userhouseholdRepository, restTemplate);
+    order.verify(userhouseholdRepository).deleteById("uh1");
+    order.verify(restTemplate).postForObject(ROTATE_INVITE_URI, null, HouseholdResponse.class);
+    ArgumentCaptor<Userhousehold> restored = ArgumentCaptor.forClass(Userhousehold.class);
+    order.verify(userhouseholdRepository).save(restored.capture());
+    assertEquals(ME, restored.getValue().getUserId());
+    assertEquals(HOUSEHOLD, restored.getValue().getHouseholdId());
+  }
+
+  @Description("The membership is removed before the invite code is replaced")
+  @Test
+  public void testDeleteUserhouseholdByIdRemovesMembershipBeforeRotating() {
+    when(userhouseholdRepository.findById("uh1")).thenReturn(Optional.of(userhousehold));
+
+    userhouseholdService.deleteUserhouseholdById(ME, "uh1");
+
+    InOrder order = inOrder(userhouseholdRepository, restTemplate);
+    order.verify(userhouseholdRepository).deleteById("uh1");
+    order.verify(restTemplate).postForObject(ROTATE_INVITE_URI, null, HouseholdResponse.class);
+    verify(userhouseholdRepository, never()).save(any());
+  }
+
+  @Description("Leaving a household that no longer exists still succeeds")
+  @Test
+  public void testDeleteUserhouseholdByIdWhenHouseholdIsGone() {
+    when(userhouseholdRepository.findById("uh1")).thenReturn(Optional.of(userhousehold));
+    when(restTemplate.postForObject(ROTATE_INVITE_URI, null, HouseholdResponse.class))
+        .thenThrow(HttpClientErrorException.create(HttpStatus.NOT_FOUND, "Not Found", null, null, null));
+
+    userhouseholdService.deleteUserhouseholdById(ME, "uh1");
+
+    verify(userhouseholdRepository).deleteById("uh1");
+    verify(userhouseholdRepository, never()).save(any());
+  }
+
+  @Description("Someone else's membership is not deleted and the code is not rotated")
+  @Test
+  public void testDeleteUserhouseholdByIdOfAnotherUserDoesNotRotate() {
+    when(userhouseholdRepository.findById("uh1")).thenReturn(Optional.of(userhousehold));
+
+    assertThrows(UserhouseholdForbiddenException.class,
+        () -> userhouseholdService.deleteUserhouseholdById(OTHER, "uh1"));
+    verify(restTemplate, never()).postForObject(any(URI.class), any(), any());
   }
 
   // --- join ---

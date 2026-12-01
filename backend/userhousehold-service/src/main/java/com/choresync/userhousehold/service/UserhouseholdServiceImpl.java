@@ -6,6 +6,7 @@ import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -358,7 +359,8 @@ public class UserhouseholdServiceImpl implements UserhouseholdService {
   }
 
   /*
-   * Deletes a userhousehold (leaves a household); only the member themselves
+   * Deletes a userhousehold (leaves a household); only the member themselves.
+   * The household's invite code is rotated first.
    * 
    * @param callerId
    * 
@@ -381,7 +383,27 @@ public class UserhouseholdServiceImpl implements UserhouseholdService {
 
     requireSelf(callerId, userhousehold.getUserId());
 
+    // The leaving member knows the current invite code; replace it so they cannot
+    // rejoin with it. Remove the membership first, so the leaver can no longer read
+    // the household (and with it the new code) while the code is being replaced.
     userhouseholdRepository.deleteById(id);
+
+    try {
+      restTemplate.postForObject(
+          internalUri(HOUSEHOLD_SERVICE, userhousehold.getHouseholdId(), "invite-code"),
+          null,
+          HouseholdResponse.class);
+    } catch (HttpClientErrorException.NotFound e) {
+      // The household no longer exists, so there is no code left to replace.
+    } catch (RestClientException e) {
+      // Fail closed: put the membership back so the user is not out of the
+      // household while their copy of the code still works, and let them retry.
+      userhouseholdRepository.save(Userhousehold.builder()
+          .userId(userhousehold.getUserId())
+          .householdId(userhousehold.getHouseholdId())
+          .build());
+      throw new UserhouseholdInternalCommunicationException(extractErrorMessage(e));
+    }
   }
 
   /*

@@ -3,6 +3,8 @@ package com.choresync.task.security;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -26,10 +28,16 @@ import jakarta.servlet.http.HttpServletResponse;
 @Component
 public class GatewayTokenInterceptor implements HandlerInterceptor {
 
+  private static final Logger log = LoggerFactory.getLogger(GatewayTokenInterceptor.class);
+
   private final byte[] expectedToken;
 
   public GatewayTokenInterceptor(@Value("${gateway.token:}") String expectedToken) {
     this.expectedToken = expectedToken.getBytes(StandardCharsets.UTF_8);
+    if (this.expectedToken.length == 0) {
+      log.error("GATEWAY_API_TOKEN is not set: every /api request will be rejected with 403. "
+          + "Set it to the same value the api-gateway uses.");
+    }
   }
 
   @Override

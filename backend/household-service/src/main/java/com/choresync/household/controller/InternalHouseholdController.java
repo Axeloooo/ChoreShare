@@ -34,6 +34,11 @@ public class InternalHouseholdController {
     return new ResponseEntity<>(householdService.getHouseholdById(id), HttpStatus.OK);
   }
 
+  @PostMapping("/{id}/invite-code")
+  public ResponseEntity<HouseholdResponse> rotateInviteCode(@PathVariable("id") String id) {
+    return new ResponseEntity<>(householdService.rotateInviteCode(id), HttpStatus.OK);
+  }
+
   @GetMapping("/invite/{code}")
   public ResponseEntity<HouseholdResponse> getHouseholdByInviteCode(@PathVariable("code") String code) {
     return new ResponseEntity<>(householdService.getHouseholdByInviteCode(code), HttpStatus.OK);
