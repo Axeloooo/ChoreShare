@@ -1,5 +1,6 @@
 package com.choresync.gateway.config;
 
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.filter.GatewayFilter;
 import org.springframework.cloud.gateway.filter.factory.AbstractGatewayFilterFactory;
@@ -41,6 +42,10 @@ public class AuthFilter extends AbstractGatewayFilterFactory<AuthFilter.Config> 
     this.validator = validator;
     this.jwtUtil = jwtUtil;
     this.gatewayToken = gatewayToken;
+    if (gatewayToken.isEmpty()) {
+      LoggerFactory.getLogger(AuthFilter.class).error(
+          "GATEWAY_API_TOKEN is not set: backend services will reject every forwarded /api request with 403.");
+    }
   }
 
   @Override
