@@ -173,10 +173,27 @@ public class TaskServiceImplTest {
   public void testGetAllTasksByUserIdSuccess() {
     task.setUserId(ME);
     when(taskRepository.findByUserId(ME)).thenReturn(Arrays.asList(task));
+    when(membershipChecker.isMember(ME, HOUSEHOLD)).thenReturn(true);
 
     List<TaskResponse> response = taskService.getAllTasksByUserId(ME, ME);
 
     assertEquals(1, response.size());
+  }
+
+  @Description("Tasks in households the user has left are not listed")
+  @Test
+  public void testGetAllTasksByUserIdSkipsHouseholdsTheUserLeft() {
+    task.setUserId(ME);
+    Task oldTask = Task.builder().id("task2").title("Old").householdId("left-household").userId(ME)
+        .status(Status.PENDING).frequency(Frequency.EVERYDAY).tag(Tag.GENERAL).build();
+    when(taskRepository.findByUserId(ME)).thenReturn(Arrays.asList(task, oldTask));
+    when(membershipChecker.isMember(ME, HOUSEHOLD)).thenReturn(true);
+    when(membershipChecker.isMember(ME, "left-household")).thenReturn(false);
+
+    List<TaskResponse> response = taskService.getAllTasksByUserId(ME, ME);
+
+    assertEquals(1, response.size());
+    assertEquals(task.getId(), response.get(0).getId());
   }
 
   @Description("Cannot list another user's tasks")
@@ -328,9 +345,36 @@ public class TaskServiceImplTest {
   @Test
   public void testUnassignTaskOfAnotherUser() {
     task.setUserId(ME);
+    when(taskRepository.findById("task1")).thenReturn(Optional.of(task));
 
     assertThrows(TaskUnforbiddenActionException.class, () -> taskService.unassignTask(INTRUDER, "task1", ME));
     verify(taskRepository, never()).save(any());
+  }
+
+  @Description("A member cannot unassign a task from another current member")
+  @Test
+  public void testUnassignTaskOfAnotherCurrentMember() {
+    task.setUserId(ME);
+    when(taskRepository.findById("task1")).thenReturn(Optional.of(task));
+    when(membershipChecker.isMember(ME, HOUSEHOLD)).thenReturn(true);
+
+    assertThrows(TaskUnforbiddenActionException.class, () -> taskService.unassignTask("housemate", "task1", ME));
+    verify(taskRepository, never()).save(any());
+  }
+
+  @Description("A member can free a task still assigned to someone who left the household")
+  @Test
+  public void testUnassignTaskOfFormerMember() {
+    task.setUserId("former");
+    task.setStatus(Status.IN_PROGRESS);
+    when(taskRepository.findById("task1")).thenReturn(Optional.of(task));
+    when(membershipChecker.isMember("former", HOUSEHOLD)).thenReturn(false);
+
+    TaskResponse response = taskService.unassignTask(ME, "task1", "former");
+
+    verify(membershipChecker).requireMember(ME, HOUSEHOLD);
+    assertNull(response.getUserId());
+    assertEquals("PENDING", response.getStatus());
   }
 
   @Description("Unassigning an unassigned task is forbidden, not a NullPointerException")
@@ -360,6 +404,19 @@ public class TaskServiceImplTest {
     when(taskRepository.findById("task1")).thenReturn(Optional.of(task));
 
     assertThrows(TaskUnforbiddenActionException.class, () -> taskService.updateTaskStatus(INTRUDER, "task1",
+        TaskEditStatusRequest.builder().status("COMPLETED").userId(ME).build()));
+    verify(taskRepository, never()).save(any());
+  }
+
+  @Description("A former member cannot change the status of a task still assigned to them")
+  @Test
+  public void testUpdateTaskStatusAfterLeavingTheHousehold() {
+    task.setUserId(ME);
+    when(taskRepository.findById("task1")).thenReturn(Optional.of(task));
+    doThrow(new TaskUnforbiddenActionException("You are not a member of this household"))
+        .when(membershipChecker).requireMember(ME, HOUSEHOLD);
+
+    assertThrows(TaskUnforbiddenActionException.class, () -> taskService.updateTaskStatus(ME, "task1",
         TaskEditStatusRequest.builder().status("COMPLETED").userId(ME).build()));
     verify(taskRepository, never()).save(any());
   }

@@ -1,7 +1,9 @@
 package com.choresync.task.service;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -165,7 +167,17 @@ public class TaskServiceImpl implements TaskService {
 
     requireSelf(callerId, userId);
 
-    return toResponses(taskRepository.findByUserId(userId));
+    // Tasks stay assigned after their assignee leaves a household; only list the
+    // ones in households the user still belongs to.
+    Map<String, Boolean> stillMember = new HashMap<>();
+    List<Task> tasks = new ArrayList<>();
+    for (Task task : taskRepository.findByUserId(userId)) {
+      if (stillMember.computeIfAbsent(task.getHouseholdId(), h -> membershipChecker.isMember(userId, h))) {
+        tasks.add(task);
+      }
+    }
+
+    return toResponses(tasks);
   }
 
   /*
@@ -219,7 +231,8 @@ public class TaskServiceImpl implements TaskService {
   }
 
   /*
-   * Updates a task's status; only the user the task is assigned to may do this.
+   * Updates a task's status; only the user the task is assigned to, while still
+   * a member of its household, may do this.
    * The acting user is the caller, not the userId in the request body.
    * 
    * @throws TaskInvalidParamException
@@ -245,6 +258,8 @@ public class TaskServiceImpl implements TaskService {
     if (callerId == null || !Objects.equals(task.getUserId(), callerId)) {
       throw new TaskUnforbiddenActionException("User not allowed to perform this action");
     }
+    // Former members keep the assignment but lose the right to act on it.
+    membershipChecker.requireMember(callerId, task.getHouseholdId());
 
     task.setStatus(Status.valueOf(taskRequest.getStatus()));
 
@@ -268,7 +283,8 @@ public class TaskServiceImpl implements TaskService {
   }
 
   /*
-   * Unassigns a task from the caller.
+   * Unassigns a task from the caller, or from a former member of its household
+   * when the caller is a current member.
    * 
    * @throws TaskInvalidParamException
    * 
@@ -282,12 +298,23 @@ public class TaskServiceImpl implements TaskService {
       throw new TaskInvalidParamException("Invalid request parameter");
     }
 
-    requireSelf(callerId, userId);
+    if (callerId == null) {
+      throw new TaskUnforbiddenActionException("User not allowed to perform this action");
+    }
 
     Task task = findTask(id);
 
     if (!Objects.equals(task.getUserId(), userId)) {
       throw new TaskUnforbiddenActionException("User not allowed to perform this action");
+    }
+
+    if (!callerId.equals(userId)) {
+      // Another member may free a task whose assignee has left the household;
+      // otherwise it would stay assigned to someone who can no longer do it.
+      membershipChecker.requireMember(callerId, task.getHouseholdId());
+      if (membershipChecker.isMember(userId, task.getHouseholdId())) {
+        throw new TaskUnforbiddenActionException("User not allowed to perform this action");
+      }
     }
 
     task.setUserId(null);
