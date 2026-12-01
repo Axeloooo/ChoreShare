@@ -56,6 +56,10 @@ spec:
                 secretKeyRef:
                   name: choreshare-secrets
                   key: GATEWAY_API_TOKEN
+            # GKE's external load balancer appends "<client-ip>, <lb-ip>" to
+            # X-Forwarded-For; rate limiting of anonymous requests uses the client IP.
+            - name: RATE_LIMIT_TRUSTED_PROXY_HOPS
+              value: "2"
             - name: CONFIG_SERVICE_URI
               valueFrom:
                 configMapKeyRef:
