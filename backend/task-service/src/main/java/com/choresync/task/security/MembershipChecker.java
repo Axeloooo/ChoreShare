@@ -20,12 +20,16 @@ public class MembershipChecker {
   private RestTemplate restTemplate;
 
   public void requireMember(String userId, String householdId) {
-    if (userId == null || householdId == null || !isMember(userId, householdId)) {
+    if (!isMember(userId, householdId)) {
       throw new TaskUnforbiddenActionException("You are not a member of this household");
     }
   }
 
-  private boolean isMember(String userId, String householdId) {
+  /* Like requireMember, but answers instead of throwing on non-membership. */
+  public boolean isMember(String userId, String householdId) {
+    if (userId == null || householdId == null) {
+      return false;
+    }
     URI uri = UriComponentsBuilder
         .fromHttpUrl("http://userhousehold-service/internal/v1/userhousehold/membership")
         .queryParam("userId", userId)
