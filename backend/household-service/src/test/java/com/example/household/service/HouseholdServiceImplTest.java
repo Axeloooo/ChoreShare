@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -143,13 +144,25 @@ public class HouseholdServiceImplTest {
   @Test
   public void testGetHouseholdByIdBackfillsInviteCode() {
     household.setInviteCode(null);
-    when(householdRepository.findById("1")).thenReturn(Optional.of(household));
-    when(householdRepository.save(any(Household.class))).thenAnswer(invocation -> invocation.getArgument(0));
+    Household backfilled = Household.builder().id("1").name(household.getName()).inviteCode("STOREDCODE23").build();
+    when(householdRepository.findById("1")).thenReturn(Optional.of(household), Optional.of(backfilled));
 
     HouseholdResponse response = householdService.getHouseholdById("1");
 
-    assertNotNull(response.getInviteCode());
-    verify(householdRepository, times(1)).save(any(Household.class));
+    verify(householdRepository).setInviteCodeIfMissing(eq("1"), anyString());
+    verify(householdRepository, never()).save(any(Household.class));
+    assertEquals("STOREDCODE23", response.getInviteCode());
+  }
+
+  @Description("A concurrent backfill that lost the race returns the code that won")
+  @Test
+  public void testGetHouseholdByIdBackfillRaceReturnsStoredCode() {
+    household.setInviteCode(null);
+    Household winner = Household.builder().id("1").name(household.getName()).inviteCode("WINNERCODE23").build();
+    when(householdRepository.findById("1")).thenReturn(Optional.of(household), Optional.of(winner));
+    when(householdRepository.setInviteCodeIfMissing(eq("1"), anyString())).thenReturn(0);
+
+    assertEquals("WINNERCODE23", householdService.getHouseholdById("1").getInviteCode());
   }
 
   @Description("A member can read their household")
