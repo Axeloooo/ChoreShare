@@ -6,6 +6,11 @@ gateway:
   # /api/** requests without it.
   token: ${GATEWAY_API_TOKEN:}
 
+ratelimit:
+  # Proxies in front of the gateway that append to X-Forwarded-For; 0 = use the
+  # socket address. Anonymous requests are rate limited by the resulting client IP.
+  trusted-proxy-hops: ${RATE_LIMIT_TRUSTED_PROXY_HOPS:0}
+
 jwt:
   # Base64-encoded HMAC key (>= 256 bits), shared with auth-service.
   secret: ${JWT_SECRET}
