@@ -36,7 +36,7 @@ public class RestResponseEntityExceptionHandler extends ResponseEntityExceptionH
             .builder()
             .message(exception.getMessage())
             .build(),
-        HttpStatus.INTERNAL_SERVER_ERROR);
+        HttpStatus.CONFLICT);
   }
 
   @ExceptionHandler(UserhouseholdInvalidBodyException.class)
