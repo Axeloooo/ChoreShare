@@ -169,6 +169,33 @@ public class AnnouncementServiceImplTest {
     assertEquals(1, announcementService.getAllAnnouncementsByHouseholdId(ME, HOUSEHOLD).size());
   }
 
+  @Description("Other members do not see who wrote an anonymous announcement")
+  @Test
+  public void testAnonymousAnnouncementHidesTheAuthorsUserIdFromOthers() {
+    announcement.setAuthor(null);
+    when(announcementRepository.findByHouseholdId(HOUSEHOLD)).thenReturn(Arrays.asList(announcement));
+
+    assertNull(announcementService.getAllAnnouncementsByHouseholdId("housemate", HOUSEHOLD).get(0).getUserId());
+    assertEquals(ME, announcementService.getAllAnnouncementsByHouseholdId(ME, HOUSEHOLD).get(0).getUserId());
+  }
+
+  @Description("Older announcements stored with a blank author are anonymous too")
+  @Test
+  public void testBlankAuthorIsTreatedAsAnonymous() {
+    announcement.setAuthor("");
+    when(announcementRepository.findByHouseholdId(HOUSEHOLD)).thenReturn(Arrays.asList(announcement));
+
+    assertNull(announcementService.getAllAnnouncementsByHouseholdId("housemate", HOUSEHOLD).get(0).getUserId());
+  }
+
+  @Description("A signed announcement still shows its author's userId")
+  @Test
+  public void testSignedAnnouncementShowsUserId() {
+    when(announcementRepository.findByHouseholdId(HOUSEHOLD)).thenReturn(Arrays.asList(announcement));
+
+    assertEquals(ME, announcementService.getAllAnnouncementsByHouseholdId("housemate", HOUSEHOLD).get(0).getUserId());
+  }
+
   @Description("Cannot list another household's announcements")
   @Test
   public void testGetAllAnnouncementsByHouseholdIdAsNonMember() {

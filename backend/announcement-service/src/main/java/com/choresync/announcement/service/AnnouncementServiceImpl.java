@@ -91,22 +91,29 @@ public class AnnouncementServiceImpl implements AnnouncementService {
     return userDirectory.usernameOf(callerId);
   }
 
-  private static AnnouncementResponse toResponse(Announcement announcement) {
+  /*
+   * An anonymous announcement (no or blank author) shows its userId only to the person
+   * who wrote it, so they can still edit or delete it; other members see null.
+   */
+  private static AnnouncementResponse toResponse(Announcement announcement, String callerId) {
+    boolean anonymous = announcement.getAuthor() == null || announcement.getAuthor().isBlank();
+    boolean showUserId = !anonymous
+        || (callerId != null && callerId.equals(announcement.getUserId()));
     return AnnouncementResponse.builder()
         .id(announcement.getId())
         .householdId(announcement.getHouseholdId())
         .message(announcement.getMessage())
-        .userId(announcement.getUserId())
+        .userId(showUserId ? announcement.getUserId() : null)
         .author(announcement.getAuthor())
         .createdAt(announcement.getCreatedAt())
         .updatedAt(announcement.getUpdatedAt())
         .build();
   }
 
-  private static List<AnnouncementResponse> toResponses(List<Announcement> announcements) {
+  private static List<AnnouncementResponse> toResponses(List<Announcement> announcements, String callerId) {
     List<AnnouncementResponse> announcementResponses = new ArrayList<>();
     for (Announcement announcement : announcements) {
-      announcementResponses.add(toResponse(announcement));
+      announcementResponses.add(toResponse(announcement, callerId));
     }
     return announcementResponses;
   }
@@ -138,7 +145,7 @@ public class AnnouncementServiceImpl implements AnnouncementService {
         .author(authorFor(callerId, announcementRequest.getAuthor()))
         .build();
 
-    return toResponse(announcementRepository.save(announcement));
+    return toResponse(announcementRepository.save(announcement), callerId);
   }
 
   /*
@@ -155,7 +162,7 @@ public class AnnouncementServiceImpl implements AnnouncementService {
   public AnnouncementResponse getAnnouncementById(String callerId, String id) {
     Announcement announcement = findAnnouncement(id);
     membershipChecker.requireMember(callerId, announcement.getHouseholdId());
-    return toResponse(announcement);
+    return toResponse(announcement, callerId);
   }
 
   /*
@@ -173,7 +180,7 @@ public class AnnouncementServiceImpl implements AnnouncementService {
 
     membershipChecker.requireMember(callerId, householdId);
 
-    return toResponses(announcementRepository.findByHouseholdId(householdId));
+    return toResponses(announcementRepository.findByHouseholdId(householdId), callerId);
   }
 
   /*
@@ -203,7 +210,7 @@ public class AnnouncementServiceImpl implements AnnouncementService {
     announcement.setMessage(announcementRequest.getMessage());
     announcement.setAuthor(authorFor(callerId, announcementRequest.getAuthor()));
 
-    return toResponse(announcementRepository.save(announcement));
+    return toResponse(announcementRepository.save(announcement), callerId);
   }
 
   /*
@@ -237,6 +244,6 @@ public class AnnouncementServiceImpl implements AnnouncementService {
 
     requireSelf(callerId, userId);
 
-    return toResponses(announcementRepository.findByUserId(userId));
+    return toResponses(announcementRepository.findByUserId(userId), callerId);
   }
 }
