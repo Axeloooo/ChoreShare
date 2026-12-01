@@ -27,6 +27,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.springframework.context.annotation.Description;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClientException;
@@ -375,6 +376,19 @@ class UserhouseholdServiceImplTest {
     assertEquals(HOUSEHOLD, restored.getValue().getHouseholdId());
   }
 
+  @Description("A failed leave still reports the communication error if the membership was already restored")
+  @Test
+  public void testDeleteUserhouseholdByIdWhenRestoreHitsTheUniqueConstraint() {
+    when(userhouseholdRepository.findById("uh1")).thenReturn(Optional.of(userhousehold));
+    when(restTemplate.postForObject(ROTATE_INVITE_URI, null, HouseholdResponse.class))
+        .thenThrow(new RestClientException("household-service down"));
+    when(userhouseholdRepository.save(any(Userhousehold.class)))
+        .thenThrow(new DataIntegrityViolationException("uk_userhousehold_user_household"));
+
+    assertThrows(UserhouseholdInternalCommunicationException.class,
+        () -> userhouseholdService.deleteUserhouseholdById(ME, "uh1"));
+  }
+
   @Description("The membership is removed before the invite code is replaced")
   @Test
   public void testDeleteUserhouseholdByIdRemovesMembershipBeforeRotating() {
@@ -484,6 +498,19 @@ class UserhouseholdServiceImplTest {
     verify(userhouseholdRepository).save(saved.capture());
     assertEquals(ME, saved.getValue().getUserId());
     assertEquals(HOUSEHOLD, saved.getValue().getHouseholdId());
+  }
+
+  @Description("A concurrent duplicate join is reported as already in the household")
+  @Test
+  public void testJoinHouseHoldRaceHitsTheUniqueConstraint() {
+    when(restTemplate.getForObject(MY_USER_URI, UserResponse.class)).thenReturn(userResponse);
+    when(restTemplate.getForObject(INVITE_URI, HouseholdResponse.class)).thenReturn(householdResponse);
+    when(userhouseholdRepository.existsByUserIdAndHouseholdId(ME, HOUSEHOLD)).thenReturn(false);
+    when(userhouseholdRepository.save(any(Userhousehold.class)))
+        .thenThrow(new DataIntegrityViolationException("uk_userhousehold_user_household"));
+
+    assertThrows(UserhouseholdUserInHouseholdException.class,
+        () -> userhouseholdService.joinHouseHold(ME, ME, INVITE_CODE));
   }
 
   // --- membership + URLs ---
