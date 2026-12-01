@@ -38,6 +38,18 @@ Roll out api-gateway before the backend services: a new service rejects requests
 
 A service started without `GATEWAY_API_TOKEN` logs an error at startup and answers every `/api` request with 403.
 
+## Duplicate memberships
+
+userhousehold-service now has a unique constraint on `(user_id, household_id)`. Hibernate (`ddl-auto: update`) adds it at startup, but it cannot if the table already holds duplicate rows; it logs a warning and starts without the constraint. Remove duplicates first, keeping one row per pair:
+
+```sql
+-- in userhouseholddb
+DELETE FROM userhousehold a USING userhousehold b
+WHERE a.user_id = b.user_id AND a.household_id = b.household_id AND a.ctid > b.ctid;
+```
+
+Then restart userhousehold-service.
+
 ## Internal-only tools
 
 Eureka, pgAdmin and Zipkin are not on the public ingress. Reach them with a port-forward:
