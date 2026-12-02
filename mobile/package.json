@@ -32,6 +32,21 @@
     },
     "@expo/metro-config": {
       "postcss": "^8.5.18"
+    },
+    "@expo/plist": {
+      "@xmldom/xmldom": "^0.8.15"
+    },
+    "@expo/cli": {
+      "send": "^0.19.2"
+    },
+    "xcode": {
+      "uuid": "^11.1.1"
+    },
+    "@expo/rudder-sdk-node": {
+      "uuid": "^11.1.1"
+    },
+    "@expo/bunyan": {
+      "uuid": "^11.1.1"
     }
   },
   "private": true
